@@ -140,8 +140,17 @@ try {
   const hoverNode = async (kindCls, last = true) => {
     const p = await nodeRect(kindCls, last);
     if (!p) return null;
+    // Presets appear on CLICK (selection), not on hover.
     await mouse('mouseMoved', p.x, p.y);
-    await sleep(550);
+    await sleep(300);
+    await mouse('mousePressed', p.x, p.y, { buttons: 1 });
+    await sleep(120);
+    await mouse('mouseReleased', p.x, p.y, { buttons: 0 });
+    await sleep(450);
+    // Close the NodeEditor panel (selection/presets stay): it can cover
+    // preset buttons on the node's right/below side.
+    await cdp.evaluate(`[...document.querySelectorAll('.node-editor button')].find((b) => b.textContent.includes('✕'))?.click()`);
+    await sleep(300);
     return p;
   };
   const counts = () =>
@@ -162,6 +171,12 @@ try {
     await sleep(400);
   };
 
+  // wait until ReactFlow has measured handles and rendered edges (can lag under load)
+  for (let i = 0; i < 50; i++) {
+    const n = await cdp.evaluate(`document.querySelectorAll('.react-flow__edge').length`).catch(() => 0);
+    if (n > 0) break;
+    await sleep(400);
+  }
   const c0 = await counts();
   console.log('initial:', JSON.stringify(c0));
 

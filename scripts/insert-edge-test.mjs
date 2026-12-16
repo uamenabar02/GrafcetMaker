@@ -173,7 +173,7 @@ try {
     const wirePt0 = await cdp.evaluate(`(() => {
       const step = [...document.querySelectorAll('.react-flow__node')].find((n) => n.querySelector('.gm-step'));
       const r = step.getBoundingClientRect();
-      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+      return { x: r.left + r.width / 2, y: r.bottom - 2 };
     })()`);
     await mouse('mouseMoved', wirePt0.x, wirePt0.y);
     await sleep(400);
@@ -196,6 +196,10 @@ try {
   await cdp.evaluate(`[...document.querySelectorAll('.insert-chooser .btn')].find((b) => b.textContent.includes('Transición') && b.textContent.includes('Etapa'))?.click()`);
   await sleep(900);
   let c = await counts();
+  for (let i = 0; i < 25 && c.edges !== c0.edges + 2; i++) {
+    await sleep(400);
+    c = await counts();
+  }
   check('pair inserted between step and transition', c.nodes === c0.nodes + 2 && c.edges === c0.edges + 2 && c.transitions === c0.transitions + 1 && c.steps === c0.steps + 1, JSON.stringify(c));
   const tTopAfter = await nodeTop('.gm-transition', 'Start_PB');
   check('downstream rippled down to make room', tTopBefore != null && tTopAfter > tTopBefore + 50, `before=${tTopBefore} after=${tTopAfter}`);

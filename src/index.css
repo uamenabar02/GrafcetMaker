@@ -109,7 +109,7 @@ button { font: inherit; color: inherit; }
 .trash-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
 /* Hovered/selected node paints above neighbours so its preset ghosts stay
    clickable even where the next element sits close below (legacy diagrams). */
-.react-flow__node:hover, .react-flow__node.selected { z-index: 100; }
+.react-flow__node.selected { z-index: 100; }
 /* Grafcet.io-style hover continuation presets (dashed ghosts around a node). */
 .gm-presets {
   position: absolute; top: 100%; left: 50%; transform: translateX(-50%);
@@ -140,16 +140,18 @@ button { font: inherit; color: inherit; }
    clicks where a short edge's insert button would overlap them. */
 .insert-chooser { display: flex; flex-direction: column; gap: 4px; padding: 10px; min-width: 190px; }
 .insert-chooser .btn { justify-content: flex-start; text-align: left; }
-.gm-step:hover .gm-presets, .gm-step.is-selected .gm-presets,
-.gm-transition:hover .gm-presets, .gm-transition.is-selected .gm-presets,
-.gm-action:hover .gm-presets, .gm-action.is-selected .gm-presets,
-.gm-forced:hover .gm-presets, .gm-forced.is-selected .gm-presets,
-.gm-divergence:hover .gm-presets, .gm-divergence.is-selected .gm-presets { opacity: 1; pointer-events: auto; }
-.gm-step:hover .gm-preset-right, .gm-step.is-selected .gm-preset-right,
-.gm-transition:hover .gm-preset-right, .gm-transition.is-selected .gm-preset-right,
-.gm-action:hover .gm-preset-right, .gm-action.is-selected .gm-preset-right,
-.gm-forced:hover .gm-preset-right, .gm-forced.is-selected .gm-preset-right,
-.gm-divergence:hover .gm-preset-right, .gm-divergence.is-selected .gm-preset-right { opacity: 1; pointer-events: auto; }
+/* Presets appear only for the CLICKED (selected) element — hover shows
+   connection "+" buttons only, never node presets. */
+.gm-step.is-selected .gm-presets,
+.gm-transition.is-selected .gm-presets,
+.gm-action.is-selected .gm-presets,
+.gm-forced.is-selected .gm-presets,
+.gm-divergence.is-selected .gm-presets { opacity: 1; pointer-events: auto; }
+.gm-step.is-selected .gm-preset-right,
+.gm-transition.is-selected .gm-preset-right,
+.gm-action.is-selected .gm-preset-right,
+.gm-forced.is-selected .gm-preset-right,
+.gm-divergence.is-selected .gm-preset-right { opacity: 1; pointer-events: auto; }
 .save-indicator {
   position: absolute; top: 10px; left: 12px; z-index: 20;
   display: inline-flex; align-items: center; gap: 7px;

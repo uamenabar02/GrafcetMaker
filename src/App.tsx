@@ -253,7 +253,9 @@ function Shell() {
   const [saveConflict, setSaveConflict] = useState(false);
   const [trashEntries, setTrashEntries] = useState<TrashEntry[]>([]);
   const [insertChooser, setInsertChooser] = useState<{ edgeId: string; x: number; y: number } | null>(null);
-  const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
+  const [editorClosedId, setEditorClosedId] = useState<string | null>(null);
+  const [mouseFlow, setMouseFlow] = useState<{ x: number; y: number } | null>(null);
+  const mouseRafRef = useRef(0);
   const [exportSettings, setExportSettings] = useState<ExportSettings>(defaultExportSettings());
   const [historyTick, setHistoryTick] = useState(0);
 
@@ -307,27 +309,38 @@ function Shell() {
     return counts;
   }, [currentFile, symbols]);
 
-  // Short edges (<170px centre distance, e.g. zero-gap imported diagrams)
-  // touching the hovered node show their insert button: their wires sit
-  // under the node boxes, so wire-hover alone can never trigger there.
-  // Longer wires keep wire-hover only (no interference with node presets).
+  // "+" insert buttons are per-connection: shown only while the pointer is
+  // near that wire (proximity by flow coordinates, so zero-gap wires under
+  // the boxes still trigger at their boundary). Hovering an element shows
+  // nothing — presets there require a click (selection).
   const edgesForRender = useMemo(() => {
-    if (!hoveredNodeId) return edges;
+    if (!mouseFlow) return edges;
     const byId = new Map(nodes.map((n) => [n.id, n]));
-    const center = (n: AnyNode) => {
+    const handlePoint = (n: AnyNode, handle?: string | null) => {
       const s = nodeSize(n as any);
-      return { x: n.position.x + s.w / 2, y: n.position.y + s.h / 2 };
+      const spineX = isTransitionType(n.type) ? n.position.x + 30 : n.position.x + s.w / 2;
+      if (handle === 'top') return { x: spineX, y: n.position.y };
+      if (handle === 'left') return { x: n.position.x, y: n.position.y + s.h / 2 };
+      if (handle === 'right') return { x: n.position.x + s.w, y: n.position.y + s.h / 2 };
+      if (handle?.startsWith('source-')) return { x: n.position.x + parseFloat(handle.slice(7)) * 10, y: n.position.y + s.h };
+      if (handle?.startsWith('handle-')) return { x: n.position.x + parseFloat(handle.slice(7)) * 10, y: n.position.y };
+      return { x: spineX, y: n.position.y + s.h };
+    };
+    const segDist = (p: { x: number; y: number }, a: { x: number; y: number }, b: { x: number; y: number }) => {
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const len2 = dx * dx + dy * dy || 1;
+      const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2));
+      return Math.hypot(p.x - (a.x + dx * t), p.y - (a.y + dy * t));
     };
     return edges.map((e) => {
-      if (e.source !== hoveredNodeId && e.target !== hoveredNodeId) return e;
       const s = byId.get(e.source);
       const t = byId.get(e.target);
       if (!s || !t) return e;
-      const a = center(s);
-      const b = center(t);
-      return Math.hypot(b.x - a.x, b.y - a.y) < 170 ? { ...e, data: { ...(e.data || {}), showInsert: true } } : e;
+      const near = segDist(mouseFlow, handlePoint(s, e.sourceHandle), handlePoint(t, e.targetHandle)) < 14;
+      return near ? { ...e, data: { ...(e.data || {}), showInsert: true } } : e;
     });
-  }, [edges, hoveredNodeId, nodes]);
+  }, [edges, mouseFlow, nodes]);
   const errIssues = useMemo(() => issues.filter((i) => i.level !== 'warning'), [issues]);
   const warnIssues = useMemo(() => issues.filter((i) => i.level === 'warning'), [issues]);
 
@@ -2056,9 +2069,18 @@ function Shell() {
   );
 
   const editorNode = useMemo(
-    () => (selectedIds.length === 1 ? nodes.find((n) => n.id === selectedIds[0]) : undefined),
-    [nodes, selectedIds],
+    () =>
+      selectedIds.length === 1 && selectedIds[0] !== editorClosedId
+        ? nodes.find((n) => n.id === selectedIds[0])
+        : undefined,
+    [nodes, selectedIds, editorClosedId],
   );
+
+  // Closing the NodeEditor only hides the panel (selection/presets stay);
+  // clearing the selection re-arms it for the next click.
+  useEffect(() => {
+    if (selectedIds.length === 0) setEditorClosedId(null);
+  }, [selectedIds]);
 
   const selectedFile = useMemo(() => {
     if (!selectedIds.length) return null;
@@ -2339,7 +2361,16 @@ function Shell() {
             e.stopPropagation();
           }
         }}
-        onMouseMove={(e) => (mouseRef.current = { x: e.clientX, y: e.clientY })}
+        onMouseMove={(e) => {
+          mouseRef.current = { x: e.clientX, y: e.clientY };
+          if (!mouseRafRef.current) {
+            mouseRafRef.current = window.requestAnimationFrame(() => {
+              mouseRafRef.current = 0;
+              setMouseFlow(rf.screenToFlowPosition(mouseRef.current));
+            });
+          }
+        }}
+        onMouseLeave={() => setMouseFlow(null)}
         onPointerDownCapture={(e) => {
           // Ctrl+drag on empty canvas = rubber-band multi-selection (grafcet.io style).
           if (!e.ctrlKey || e.pointerType !== 'mouse' || e.button !== 0) return;
@@ -2393,8 +2424,6 @@ function Shell() {
         <ReactFlow
           nodes={nodes}
           edges={edgesForRender}
-          onNodeMouseEnter={(_e, n) => setHoveredNodeId(n.id)}
-          onNodeMouseLeave={() => setHoveredNodeId(null)}
           onNodesChange={onNodesChange}
           onEdgesChange={onEdgesChange}
           onConnect={onConnect}
@@ -2642,10 +2671,7 @@ function Shell() {
             onCenterNode={centerNode}
             onOpenPicker={(id) => setPickerNodeId(id)}
             connSignal={connSignal}
-            onClose={() => {
-              setNodes(nodesRef.current.map((n) => ({ ...n, selected: false })));
-              setSelectedIds([]);
-            }}
+            onClose={() => setEditorClosedId(editorNode.id)}
           />
         )}
 
