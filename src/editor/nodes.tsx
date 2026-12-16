@@ -61,6 +61,22 @@ export function OrthogonalEdge(props: EdgeProps) {
   const rf = useReactFlow();
   const dragRef = useRef<{ startFlow: { x: number; y: number }; startBend: number; axis: 'x' | 'y'; total: number } | null>(null);
   const [edgeHover, setEdgeHover] = useState(false);
+  const enterHover = useCallback(() => setEdgeHover(true), []);
+  const leaveHover = useCallback(() => setEdgeHover(false), []);
+  // Visible on wire hover, when selected, or when an endpoint node is hovered
+  // (zero-gap diagrams: the wire itself sits under the node boxes, so wire
+  // hover alone can never trigger). 450ms grace latch keeps the button alive
+  // while travelling from the wire/node out to the offset button.
+  const wantShow = edgeHover || selected || !!(props.data as any)?.showInsert;
+  const [shown, setShown] = useState(false);
+  React.useEffect(() => {
+    if (wantShow) {
+      setShown(true);
+      return undefined;
+    }
+    const t = window.setTimeout(() => setShown(false), 800);
+    return () => window.clearTimeout(t);
+  }, [wantShow]);
   const insertTitle =
     typeof localStorage !== 'undefined' && localStorage.getItem('gm.lang') === 'en'
       ? 'Insert elements here'
@@ -131,15 +147,20 @@ export function OrthogonalEdge(props: EdgeProps) {
   }
   // Short edges: offset the button perpendicular to the wire so it does not
   // sit squeezed between (or under) the neighbouring elements.
-  const perpOffset = totalLen < 76 ? Math.min(20, (76 - totalLen) / 2) : 0;
+  const perpOffset = totalLen < 130 ? Math.min(60, 130 - totalLen) : 0;
   let insertRenderPoint = insertPoint;
   if (perpOffset > 0) {
     const a = pointAt(Math.max(0, insertDist - 1));
     const b = pointAt(Math.min(totalLen, insertDist + 1));
     const dx = b.x - a.x;
     const dy = b.y - a.y;
-    const len = Math.hypot(dx, dy) || 1;
-    insertRenderPoint = { x: insertPoint.x + (-dy / len) * perpOffset, y: insertPoint.y + (dx / len) * perpOffset };
+    // Fixed side: right of vertical wires, above horizontal ones — clear of
+    // both neighbouring boxes even on zero-gap imported diagrams.
+    const verticalSeg = Math.abs(dy) >= Math.abs(dx);
+    insertRenderPoint = {
+      x: insertPoint.x + (verticalSeg ? perpOffset : 0),
+      y: insertPoint.y + (verticalSeg ? 0 : -perpOffset),
+    };
   }
 
   const onBendPointerDown = useCallback(
@@ -191,8 +212,8 @@ export function OrthogonalEdge(props: EdgeProps) {
         stroke="transparent"
         strokeWidth={18}
         style={{ pointerEvents: 'stroke' }}
-        onMouseEnter={() => setEdgeHover(true)}
-        onMouseLeave={() => setEdgeHover(false)}
+        onMouseEnter={enterHover}
+        onMouseLeave={leaveHover}
       />
       <EdgeLabelRenderer>
         <button
@@ -203,12 +224,12 @@ export function OrthogonalEdge(props: EdgeProps) {
           style={{
             position: 'absolute',
             transform: `translate(-50%, -50%) translate(${insertRenderPoint.x}px, ${insertRenderPoint.y}px)`,
-            opacity: edgeHover || selected ? 1 : 0,
-            pointerEvents: edgeHover || selected ? 'auto' : 'none',
+            opacity: shown ? 1 : 0,
+            pointerEvents: shown ? 'auto' : 'none',
           }}
           onPointerDown={(e) => e.stopPropagation()}
-          onMouseEnter={() => setEdgeHover(true)}
-          onMouseLeave={() => setEdgeHover(false)}
+          onMouseEnter={enterHover}
+          onMouseLeave={leaveHover}
           onClick={(e) => {
             e.stopPropagation();
             if ((window as any).__gmLocked) return;

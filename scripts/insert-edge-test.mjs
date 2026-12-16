@@ -35,9 +35,9 @@ writeFileSync(
       counter: 5,
       nodes: [
         { id: 's0', type: 'initialStep', position: { x: 200, y: 80 }, data: { label: '0' }, width: 60, height: 60 },
-        { id: 't1', type: 'transition', position: { x: 200, y: 240 }, data: { label: 'Start_PB', comment: '' }, width: 84, height: 90 },
-        { id: 's1', type: 'step', position: { x: 200, y: 420 }, data: { label: '10' }, width: 60, height: 60 },
-        { id: 'a1', type: 'action', position: { x: 330, y: 390 }, data: { label: 'Motor_Out', actionType: 'continuous', time: '', condition: '' }, width: 220, height: 120 },
+        { id: 't1', type: 'transition', position: { x: 200, y: 140 }, data: { label: 'Start_PB', comment: '' }, width: 84, height: 90 },
+        { id: 's1', type: 'step', position: { x: 200, y: 230 }, data: { label: '10' }, width: 60, height: 60 },
+        { id: 'a1', type: 'action', position: { x: 330, y: 200 }, data: { label: 'Motor_Out', actionType: 'continuous', time: '', condition: '' }, width: 220, height: 120 },
       ],
       edges: [
         { id: 'e1', source: 's0', sourceHandle: 'bottom', target: 't1', targetHandle: 'top', type: 'grafcet' },
@@ -143,6 +143,12 @@ try {
       return el ? el.getBoundingClientRect().top : null;
     })()`);
 
+  // wait until ReactFlow has measured handles and rendered edges (can lag under load)
+  for (let i = 0; i < 50; i++) {
+    const n = await cdp.evaluate(`document.querySelectorAll('.react-flow__edge').length`).catch(() => 0);
+    if (n > 0) break;
+    await sleep(400);
+  }
   const c0 = await counts();
   console.log('initial:', JSON.stringify(c0));
 
@@ -150,12 +156,39 @@ try {
   const tTopBefore = await nodeTop('.gm-transition', 'Start_PB');
   const b0 = await insertBtnRect(0);
   check('insert button exists on first edge', !!b0, JSON.stringify(b0));
+  const clickInsertBtn = async (b, wirePt) => {
+    await mouse('mouseMoved', wirePt.x, wirePt.y);
+    await sleep(400);
+    for (let i = 1; i <= 4; i++) {
+      await mouse('mouseMoved', wirePt.x + ((b.x - wirePt.x) * i) / 4, wirePt.y + ((b.y - wirePt.y) * i) / 4);
+      await sleep(60);
+    }
+    await sleep(250);
+    await mouse('mousePressed', b.x, b.y, { buttons: 1 });
+    await sleep(120);
+    await mouse('mouseReleased', b.x, b.y, { buttons: 0 });
+    await sleep(900);
+  };
   if (b0) {
-    await mouse('mouseMoved', b0.x, b0.y);
+    const wirePt0 = await cdp.evaluate(`(() => {
+      const step = [...document.querySelectorAll('.react-flow__node')].find((n) => n.querySelector('.gm-step'));
+      const r = step.getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    })()`);
+    await mouse('mouseMoved', wirePt0.x, wirePt0.y);
     await sleep(400);
     const op = await cdp.evaluate(`getComputedStyle(document.querySelectorAll('.gm-edge-insert')[0]).opacity`);
     check('insert button visible on edge hover', op === '1', `opacity=${op}`);
-    await clickAt(b0.x, b0.y);
+    const clearOfBox = await cdp.evaluate(`(() => {
+      const step = [...document.querySelectorAll('.react-flow__node')].find((n) => n.querySelector('.gm-step'));
+      const btn = document.querySelectorAll('.gm-edge-insert')[0];
+      if (!step || !btn) return null;
+      const sr = step.getBoundingClientRect();
+      const br = btn.getBoundingClientRect();
+      return { stepRight: Math.round(sr.right), btnCx: Math.round(br.left + br.width / 2) };
+    })()`);
+    check('insert button clear of the step box on zero-gap edge', !!clearOfBox && clearOfBox.btnCx >= clearOfBox.stepRight - 4, JSON.stringify(clearOfBox));
+    await clickInsertBtn(b0, wirePt0);
   }
   // chooser appears (no automatic guessing): pick the Transition+Step pair
   const chooserCount1 = await cdp.evaluate(`document.querySelectorAll('.insert-chooser .btn').length`);
@@ -185,26 +218,28 @@ try {
     const el = [...document.querySelectorAll('.react-flow__node')].find((n) => n.querySelector('.gm-action'));
     return el ? el.getBoundingClientRect().left : null;
   })()`);
-  const b2 = await cdp.evaluate(`(() => {
+  // Hover the wire start (step right handle): the action edge's insert
+  // button becomes visible via wire hover. Take the sole visible button.
+  const aCenter = await cdp.evaluate(`(() => {
     const nodes = [...document.querySelectorAll('.react-flow__node')];
     const s1 = nodes.find((n) => n.querySelector('.gm-step') && n.textContent.includes('10'));
     const a1 = nodes.find((n) => n.querySelector('.gm-action'));
     if (!s1 || !a1) return null;
     const r1 = s1.getBoundingClientRect();
     const r2 = a1.getBoundingClientRect();
-    const mx = (r1.left + r1.width / 2 + (r2.left + r2.width / 2)) / 2;
-    const my = (r1.top + r1.height / 2 + (r2.top + r2.height / 2)) / 2;
-    let best = null;
-    let bd = Infinity;
-    for (const b of document.querySelectorAll('.gm-edge-insert')) {
-      const r = b.getBoundingClientRect();
-      const d = Math.hypot(r.left + r.width / 2 - mx, r.top + r.height / 2 - my);
-      if (d < bd) { bd = d; best = { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }
-    }
-    return best;
+    return { x: (r1.right + r2.left) / 2, y: (r1.top + r1.height / 2 + (r2.top + r2.height / 2)) / 2 };
   })()`);
-  check('insert button exists on action edge', !!b2, JSON.stringify(b2));
-  if (b2) await clickAt(b2.x, b2.y);
+  await mouse('mouseMoved', aCenter.x, aCenter.y);
+  await sleep(600);
+  const b2 = await cdp.evaluate(`(() => {
+    const vis = [...document.querySelectorAll('.gm-edge-insert')].filter((b) => getComputedStyle(b).opacity === '1');
+    const b = vis[0];
+    if (!b) return null;
+    const r = b.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2, visibleCount: vis.length };
+  })()`);
+  check('insert button exists on action edge', !!b2 && b2.visibleCount === 1, JSON.stringify(b2));
+  if (b2) await clickInsertBtn(b2, aCenter);
   await sleep(400);
   await cdp.evaluate(`[...document.querySelectorAll('.insert-chooser .btn')].find((b) => b.textContent.includes('Acción'))?.click()`);
   await sleep(900);
