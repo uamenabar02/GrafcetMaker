@@ -1,0 +1,4 @@
+Name;Path;Data type;Logical address;Comment
+Start_Pushbutton;;Bool;%I0.0;Start pushbutton
+Motor_Output;;Bool;%Q0.1;Motor output
+Counter_HZ;;Int;%MW10;Hour counter

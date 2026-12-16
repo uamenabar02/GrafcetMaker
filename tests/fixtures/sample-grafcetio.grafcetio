@@ -1,0 +1,67 @@
+{
+  "version": "1.0",
+  "createdWith": "grafcet.io",
+  "name": "Sample Io Diagram",
+  "createdAt": "2026-01-01T00:00:00.000Z",
+  "counter": 4,
+  "nodes": [
+    {
+      "id": "s0",
+      "type": "initialStep",
+      "position": {
+        "x": 400,
+        "y": 100
+      },
+      "data": {
+        "label": "0"
+      },
+      "width": 60,
+      "height": 60
+    },
+    {
+      "id": "t1",
+      "type": "transition",
+      "position": {
+        "x": 400,
+        "y": 240
+      },
+      "data": {
+        "label": "PP1",
+        "comment": ""
+      },
+      "width": 84,
+      "height": 90
+    },
+    {
+      "id": "s1",
+      "type": "step",
+      "position": {
+        "x": 400,
+        "y": 380
+      },
+      "data": {
+        "label": "10"
+      },
+      "width": 60,
+      "height": 60
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "source": "s0",
+      "sourceHandle": "bottom",
+      "target": "t1",
+      "targetHandle": "top",
+      "type": "grafcet"
+    },
+    {
+      "id": "e2",
+      "source": "t1",
+      "sourceHandle": "bottom",
+      "target": "s1",
+      "targetHandle": "top",
+      "type": "grafcet"
+    }
+  ]
+}
