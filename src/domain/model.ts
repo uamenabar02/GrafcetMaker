@@ -316,9 +316,16 @@ export function diagramBBox(nodes: GNode[]): { x: number; y: number; w: number; 
     maxY = -Infinity;
   for (const n of nodes) {
     const { w, h } = nodeSize(n);
-    // transition name/condition labels spill sideways; add margin there.
-    const padL = isTransitionType(n.type) ? 90 : 0;
-    const padR = isTransitionType(n.type) ? 90 : 0;
+    // transition comment spills left, label spills right; measure actual text width
+    // so exports never clip them (grafcet.io geometry: comment at x-10 end-anchored,
+    // label at x+w+10 start-anchored).
+    let padL = 0;
+    let padR = 0;
+    if (isTransitionType(n.type)) {
+      const d = n.data || {};
+      padL = d.comment ? measureTextWidth(String(d.comment), 15) + 10 : 0;
+      padR = d.label ? measureTextWidth(String(d.label), 16) + 10 : 0;
+    }
     minX = Math.min(minX, n.position.x - padL);
     maxX = Math.max(maxX, n.position.x + w + padR);
     minY = Math.min(minY, n.position.y);
