@@ -199,6 +199,7 @@ const es = {
   whereUsed: 'Usado en el diagrama',
   importTable: 'Importar',
   exportTable: 'Exportar',
+  insertElements: 'Insertar elementos…',
   errors: 'Errores',
   warnings: 'Advertencias',
 } as const;
@@ -402,6 +403,7 @@ const en: Record<DictKey, string> = {
   whereUsed: 'Used in diagram',
   importTable: 'Import',
   exportTable: 'Export',
+  insertElements: 'Insert elements…',
   errors: 'Errors',
   warnings: 'Warnings',
 };

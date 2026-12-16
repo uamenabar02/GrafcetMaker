@@ -136,6 +136,10 @@ button { font: inherit; color: inherit; }
   transition: opacity 0.15s ease, border-color 0.12s, color 0.12s;
 }
 .gm-edge-insert:hover { border-color: var(--accent); color: var(--accent); border-style: solid; }
+/* Note: edge labels deliberately stay below nodes — node hover presets win
+   clicks where a short edge's insert button would overlap them. */
+.insert-chooser { display: flex; flex-direction: column; gap: 4px; padding: 10px; min-width: 190px; }
+.insert-chooser .btn { justify-content: flex-start; text-align: left; }
 .gm-step:hover .gm-presets, .gm-step.is-selected .gm-presets,
 .gm-transition:hover .gm-presets, .gm-transition.is-selected .gm-presets,
 .gm-action:hover .gm-presets, .gm-action.is-selected .gm-presets,

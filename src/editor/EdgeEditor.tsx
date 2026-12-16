@@ -9,6 +9,7 @@ interface Props {
   onPatch: (edgeId: string, patch: Record<string, any>) => void;
   onDelete: (edgeId: string) => void;
   onClose: () => void;
+  onInsert?: (edgeId: string) => void;
 }
 
 const isDiv = (t: string) => t.includes('Split') || t.includes('Join') || t === 'andNode' || t === 'orNode';
@@ -47,7 +48,7 @@ function defaultHandles(src: any, tgt: any): { sourceHandle: string; targetHandl
 
 const nodeLabel = (n: any) => `${n.type} ${n.data?.label ? `“${n.data.label}”` : ''}`.trim();
 
-export default function EdgeEditor({ edge, nodes, tr, onPatch, onDelete, onClose }: Props) {
+export default function EdgeEditor({ edge, nodes, tr, onPatch, onDelete, onClose, onInsert }: Props) {
   const candidates = nodes.filter((n) => hasHandles(n.type));
   const srcNode = nodes.find((n) => n.id === edge.source);
   const tgtNode = nodes.find((n) => n.id === edge.target);
@@ -152,6 +153,16 @@ export default function EdgeEditor({ edge, nodes, tr, onPatch, onDelete, onClose
           />
         </label>
       </div>
+      {onInsert && (
+        <button
+          type="button"
+          className="btn small block"
+          style={{ margin: '0 14px 10px', width: 'calc(100% - 28px)' }}
+          onClick={() => onInsert(edge.id)}
+        >
+          ＋ {tr('insertElements')}
+        </button>
+      )}
       <div className="ne-hint">{tr('hint')}</div>
     </div>
   );

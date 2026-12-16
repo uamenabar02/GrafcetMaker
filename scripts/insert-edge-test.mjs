@@ -157,6 +157,11 @@ try {
     check('insert button visible on edge hover', op === '1', `opacity=${op}`);
     await clickAt(b0.x, b0.y);
   }
+  // chooser appears (no automatic guessing): pick the Transition+Step pair
+  const chooserCount1 = await cdp.evaluate(`document.querySelectorAll('.insert-chooser .btn').length`);
+  check('chooser offers insertion options', chooserCount1 >= 3, `options=${chooserCount1}`);
+  await cdp.evaluate(`[...document.querySelectorAll('.insert-chooser .btn')].find((b) => b.textContent.includes('Transición') && b.textContent.includes('Etapa'))?.click()`);
+  await sleep(900);
   let c = await counts();
   check('pair inserted between step and transition', c.nodes === c0.nodes + 2 && c.edges === c0.edges + 2 && c.transitions === c0.transitions + 1 && c.steps === c0.steps + 1, JSON.stringify(c));
   const tTopAfter = await nodeTop('.gm-transition', 'Start_PB');
@@ -200,6 +205,9 @@ try {
   })()`);
   check('insert button exists on action edge', !!b2, JSON.stringify(b2));
   if (b2) await clickAt(b2.x, b2.y);
+  await sleep(400);
+  await cdp.evaluate(`[...document.querySelectorAll('.insert-chooser .btn')].find((b) => b.textContent.includes('Acción'))?.click()`);
+  await sleep(900);
   c = await counts();
   const aRectAfter = await cdp.evaluate(`(() => {
     const els = [...document.querySelectorAll('.react-flow__node')].filter((n) => n.querySelector('.gm-action'));

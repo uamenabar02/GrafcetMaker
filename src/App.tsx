@@ -36,7 +36,7 @@ import { issueText, layoutDiagram, validateDiagram, type Issue } from './domain/
 import { symbolsToPlcCsv, type PlcFormat, type PlcVendor } from './domain/csvExport';
 import { buildSiemensXlsx } from './domain/xlsx';
 import { buildBrandXml, buildSiemensSdf, buildSiemensXml } from './domain/siemens';
-import { insertionChain } from './domain/insert';
+import { insertionChain, insertionOptions } from './domain/insert';
 import { edgeTypes, nodeTypes, defaultEdgeOptions } from './editor/nodes';
 import NodeEditor from './editor/NodeEditor';
 import EdgeEditor from './editor/EdgeEditor';
@@ -252,6 +252,7 @@ function Shell() {
   const [currentMtime, setCurrentMtime] = useState<number | null>(null);
   const [saveConflict, setSaveConflict] = useState(false);
   const [trashEntries, setTrashEntries] = useState<TrashEntry[]>([]);
+  const [insertChooser, setInsertChooser] = useState<{ edgeId: string; x: number; y: number } | null>(null);
   const [exportSettings, setExportSettings] = useState<ExportSettings>(defaultExportSettings());
   const [historyTick, setHistoryTick] = useState(0);
 
@@ -895,14 +896,14 @@ function Shell() {
   // The downstream component ripples along the insertion axis to make room;
   // the whole insertion is a single undo step.
   const insertOnEdge = useCallback(
-    (edgeId: string) => {
+    (edgeId: string, chainOverride?: string[]) => {
       if (lockedRef.current) return;
       const edge = edgesRef.current.find((e) => e.id === edgeId);
       if (!edge) return;
       const src = nodesRef.current.find((n) => n.id === edge.source);
       const dst = nodesRef.current.find((n) => n.id === edge.target);
       if (!src || !dst) return;
-      const chain = insertionChain(src.type, dst.type);
+      const chain = chainOverride?.length ? chainOverride : insertionChain(src.type, dst.type);
       const axis = (
         edge.sourceHandle === 'right'
           ? 'right'
@@ -1028,14 +1029,41 @@ function Shell() {
     [makeRFNode, pushHistory, setEdges, setNodes],
   );
 
+  // The user always picks what to insert (no automatic guessing): the wire
+  // "+" button and the EdgeEditor button open a chooser near the edge.
+  const openInsertChooser = useCallback(
+    (edgeId: string, flowPoint?: { x: number; y: number }) => {
+      const edge = edgesRef.current.find((e) => e.id === edgeId);
+      if (!edge) return;
+      const src = nodesRef.current.find((n) => n.id === edge.source);
+      const dst = nodesRef.current.find((n) => n.id === edge.target);
+      if (!src || !dst) return;
+      const ss = nodeSize(src as any);
+      const ds = nodeSize(dst as any);
+      const mid =
+        flowPoint ??
+        {
+          x: (src.position.x + ss.w / 2 + (dst.position.x + ds.w / 2)) / 2,
+          y: (src.position.y + ss.h / 2 + (dst.position.y + ds.h / 2)) / 2,
+        };
+      const screen = rf.flowToScreenPosition(mid);
+      setInsertChooser({
+        edgeId,
+        x: Math.max(8, Math.min(window.innerWidth - 220, screen.x - 95)),
+        y: Math.max(8, Math.min(window.innerHeight - 190, screen.y - 16)),
+      });
+    },
+    [rf],
+  );
+
   useEffect(() => {
     const h = (e: Event) => {
       const d = (e as CustomEvent).detail || {};
-      if (d.edgeId) insertOnEdge(d.edgeId);
+      if (d.edgeId) openInsertChooser(d.edgeId, d.point);
     };
     window.addEventListener('gm-insert-edge', h);
     return () => window.removeEventListener('gm-insert-edge', h);
-  }, [insertOnEdge]);
+  }, [openInsertChooser]);
 
   // ---- RF handlers -------------------------------------------------------------
   const onNodesChange = useCallback(
@@ -1302,6 +1330,7 @@ function Shell() {
         setTidyOpen(false);
         setConfirmNew(false);
         setConfirmCloseOthers(false);
+        setInsertChooser(null);
         setOverflowOpen(false);
         return;
       }
@@ -2603,6 +2632,7 @@ function Shell() {
             tr={tr}
             onPatch={patchEdge}
             onDelete={deleteEdge}
+            onInsert={(edgeId) => openInsertChooser(edgeId)}
             onClose={() => setSelectedEdgeId(null)}
           />
         )}
@@ -2803,6 +2833,45 @@ function Shell() {
           </div>
         </div>
       )}
+
+      {insertChooser && (() => {
+        const ce = edges.find((e) => e.id === insertChooser.edgeId);
+        const cs = ce ? nodes.find((n) => n.id === ce.source) : undefined;
+        const ct = ce ? nodes.find((n) => n.id === ce.target) : undefined;
+        if (!ce || !cs || !ct) return null;
+        const typeLabel = (t: string) => (t === 'step' ? tr('step') : t === 'transition' ? tr('transition') : tr('action'));
+        return (
+          <div
+            className="dialog-backdrop"
+            style={{ background: 'transparent' }}
+            onPointerDown={(e) => e.target === e.currentTarget && setInsertChooser(null)}
+          >
+            <div
+              className="dialog insert-chooser"
+              style={{ position: 'fixed', left: insertChooser.x, top: insertChooser.y, margin: 0 }}
+              onPointerDown={(e) => e.stopPropagation()}
+            >
+              <p className="muted" style={{ margin: '2px 4px 6px' }}>
+                {tr('insertElements')}
+              </p>
+              {insertionOptions(cs.type, ct.type).map((chain) => (
+                <button
+                  key={chain.join('+')}
+                  type="button"
+                  className="btn small block"
+                  onClick={() => {
+                    const id2 = insertChooser.edgeId;
+                    setInsertChooser(null);
+                    insertOnEdge(id2, chain);
+                  }}
+                >
+                  ＋ {chain.map(typeLabel).join(' + ')}
+                </button>
+              ))}
+            </div>
+          </div>
+        );
+      })()}
 
       <footer className="app-statusbar">
         <span>

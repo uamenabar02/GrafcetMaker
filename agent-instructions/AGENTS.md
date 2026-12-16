@@ -71,6 +71,18 @@ not rely on the shortcut path being unchanged by coincidence.
 
 ---
 
+## Rule #2 — GitHub pushes only on request
+
+This project is published at https://github.com/uamenabar02/GrafcetMaker
+(public, sole contributor = the account owner). **Never push to the public
+GitHub repo and never publish a GitHub release unless the user explicitly
+asks for it in that conversation.** Local commits ahead of `origin` between
+publication requests are expected and fine. When asked to publish: run the
+Rule #1 packaging sequence, commit, tag `v<package.json version>`, push, and
+create the release with stable-named assets (`GrafcetMaker-Setup.exe`,
+`GrafcetMaker-Portable.exe`) so `releases/latest/download/...` always
+resolves to the newest build.
+
 ## Project map
 
 - `src\App.tsx` — shell: header, tabs, canvas handlers, dialogs wiring, shortcuts.

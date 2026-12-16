@@ -129,6 +129,18 @@ export function OrthogonalEdge(props: EdgeProps) {
     insertDist = Math.min(totalLen, insertDist + 34);
     insertPoint = pointAt(insertDist);
   }
+  // Short edges: offset the button perpendicular to the wire so it does not
+  // sit squeezed between (or under) the neighbouring elements.
+  const perpOffset = totalLen < 76 ? Math.min(20, (76 - totalLen) / 2) : 0;
+  let insertRenderPoint = insertPoint;
+  if (perpOffset > 0) {
+    const a = pointAt(Math.max(0, insertDist - 1));
+    const b = pointAt(Math.min(totalLen, insertDist + 1));
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const len = Math.hypot(dx, dy) || 1;
+    insertRenderPoint = { x: insertPoint.x + (-dy / len) * perpOffset, y: insertPoint.y + (dx / len) * perpOffset };
+  }
 
   const onBendPointerDown = useCallback(
     (e: React.PointerEvent) => {
@@ -190,7 +202,7 @@ export function OrthogonalEdge(props: EdgeProps) {
           title={insertTitle}
           style={{
             position: 'absolute',
-            transform: `translate(-50%, -50%) translate(${insertPoint.x}px, ${insertPoint.y}px)`,
+            transform: `translate(-50%, -50%) translate(${insertRenderPoint.x}px, ${insertRenderPoint.y}px)`,
             opacity: edgeHover || selected ? 1 : 0,
             pointerEvents: edgeHover || selected ? 'auto' : 'none',
           }}
@@ -200,7 +212,7 @@ export function OrthogonalEdge(props: EdgeProps) {
           onClick={(e) => {
             e.stopPropagation();
             if ((window as any).__gmLocked) return;
-            window.dispatchEvent(new CustomEvent('gm-insert-edge', { detail: { edgeId: id } }));
+            window.dispatchEvent(new CustomEvent('gm-insert-edge', { detail: { edgeId: id, point: insertPoint } }));
           }}
         >
           +

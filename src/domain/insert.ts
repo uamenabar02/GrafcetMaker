@@ -39,3 +39,41 @@ export function insertionChain(srcType: string, dstType: string): string[] {
   if (s === 'transition') return ['step'];
   return ['transition'];
 }
+
+/**
+ * Chains offered in the insert chooser: the canonical pair first, then the
+ * single elements the user may prefer (no guessing — the user always picks).
+ */
+export function insertionOptions(srcType: string, dstType: string): string[][] {
+  const opts: string[][] = [insertionChain(srcType, dstType)];
+  const push = (c: string[]) => {
+    if (!opts.some((o) => o.join('+') === c.join('+'))) opts.push(c);
+  };
+  const s = cat(srcType);
+  const d = cat(dstType);
+  if (s === 'step' && d === 'transition') {
+    push(['transition']);
+    push(['step']);
+  } else if (s === 'transition' && d === 'step') {
+    push(['step']);
+    push(['transition']);
+  } else if (s === 'step' && d === 'step') {
+    push(['step']);
+  } else if (s === 'transition' && d === 'transition') {
+    push(['transition']);
+  } else if (s === 'action' && d === 'step') {
+    push(['transition']);
+    push(['step']);
+  } else if (s === 'action' && d === 'transition') {
+    push(['transition']);
+  } else if (s === 'transition' && d === 'action') {
+    push(['step']);
+    push(['action']);
+  } else if (s === 'divergence' || d === 'divergence') {
+    if (d === 'step') push(['step']);
+    if (d === 'transition') push(['transition']);
+    if (s === 'step' && d === 'divergence') push(['step']);
+    if (s === 'transition' && d === 'divergence') push(['transition']);
+  }
+  return opts;
+}

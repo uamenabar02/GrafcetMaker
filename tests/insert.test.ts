@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { insertionChain } from '../src/domain/insert';
+import { insertionChain, insertionOptions } from '../src/domain/insert';
 
 describe('insertionChain', () => {
   it('spine pairs insert transition+step in correct order', () => {
@@ -29,5 +29,30 @@ describe('insertionChain', () => {
     expect(insertionChain('loopNode', 'step')).toEqual(['transition']);
     // forcedCommand is in the action category (isActionType): pair insertion
     expect(insertionChain('forcedCommand', 'step')).toEqual(['transition', 'step']);
+  });
+});
+
+describe('insertionOptions (user chooser, no guessing)', () => {
+  it('step→transition offers pair first, then singles', () => {
+    expect(insertionOptions('step', 'transition')).toEqual([
+      ['transition', 'step'],
+      ['transition'],
+      ['step'],
+    ]);
+  });
+  it('transition→step offers pair first, then singles', () => {
+    expect(insertionOptions('transition', 'step')).toEqual([
+      ['step', 'transition'],
+      ['step'],
+      ['transition'],
+    ]);
+  });
+  it('action edges offer only the action', () => {
+    expect(insertionOptions('step', 'action')).toEqual([['action']]);
+    expect(insertionOptions('action', 'action')).toEqual([['action']]);
+  });
+  it('divergence edges offer the bridge plus pair/single alternatives', () => {
+    expect(insertionOptions('andSplit', 'step')).toEqual([['transition'], ['step']]);
+    expect(insertionOptions('transition', 'orSplit')).toEqual([['step'], ['transition']]);
   });
 });

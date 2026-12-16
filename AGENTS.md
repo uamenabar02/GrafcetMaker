@@ -25,3 +25,11 @@ Shortcut: `%USERPROFILE%\Desktop\GrafcetMaker.lnk` → canonical target
 Consolidate staging builds into `release\` when the app is closed and delete
 staging folders. Full procedure, project map, invariants and machine
 guardrails: [`agent-instructions/AGENTS.md`](agent-instructions/AGENTS.md).
+
+## Rule #2 — GitHub pushes only on request
+
+This project is published at https://github.com/uamenabar02/GrafcetMaker.
+**Never push to the public GitHub repo (and never publish a GitHub release)
+unless the user explicitly asks for it in that conversation.** Committing
+locally is fine; pushing/releasing is not. Local commits ahead of origin are
+expected between publication requests.
