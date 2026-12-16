@@ -234,11 +234,9 @@ try {
   check('transition has AND divergence preset', !!andRect, JSON.stringify(andRect));
   const beforeAndEdges = c.edges;
   if (andRect) await clickAt(andRect.x, andRect.y);
-  await sleep(400);
-  await cdp.evaluate(`[...document.querySelectorAll('.insert-chooser .btn')].find((b) => b.textContent.includes('Nueva rama'))?.click()`);
   await sleep(900);
   c = await counts();
-  check('AND preset creates divergence + rendered edge', c.divergences >= 1 && c.edges === beforeAndEdges + 1, JSON.stringify(c));
+  check('AND preset creates divergence directly (no chooser)', c.divergences >= 1 && c.edges === beforeAndEdges + 1, JSON.stringify(c));
 
   // --- divergence step preset (branch) ---
   await deselect();
