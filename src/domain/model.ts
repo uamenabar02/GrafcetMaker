@@ -273,10 +273,10 @@ export function nodeSize(node: GNode): { w: number; h: number } {
     case 'pitTransition':
       return { w: d.length || node.width || 84, h: node.height || 90 };
     case 'action': {
-      // 110 tall container: ~27px annotation zone above the 56px box (matches grafcet.io geometry).
+      // 92 tall container: ~27px annotation zone above the 56px box (matches grafcet.io geometry).
       // Width: manual override > grafcet.io's measured width > live text measure.
       const auto = Math.max(189, measureTextWidth(String(d.label || '')) + 48);
-      return { w: d.measuredWidth || d.lastMeasuredWidth || auto, h: 110 };
+      return { w: d.measuredWidth || d.lastMeasuredWidth || auto, h: 92 };
     }
     case 'forcedCommand':
       return { w: node.width || 200, h: 56 };
