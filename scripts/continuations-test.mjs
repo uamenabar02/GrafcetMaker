@@ -192,6 +192,11 @@ try {
   const tRect = await presetRect('.gm-step', 'transición', false);
   check('step has transition preset', !!tRect, JSON.stringify(tRect));
   if (tRect) await clickAt(tRect.x, tRect.y);
+  // initial step already has a transition below -> branch chooser must appear
+  const branchOpts1 = await cdp.evaluate(`document.querySelectorAll('.insert-chooser .btn').length`);
+  check('branch chooser appears for occupied direction', branchOpts1 >= 2, `options=${branchOpts1}`);
+  await cdp.evaluate(`[...document.querySelectorAll('.insert-chooser .btn')].find((b) => b.textContent.includes('Nueva rama'))?.click()`);
+  await sleep(900);
   let c = await counts();
   check('transition preset creates transition + edge', c.transitions === c0.transitions + 1 && c.edges === c0.edges + 1, JSON.stringify(c));
 
@@ -229,6 +234,9 @@ try {
   check('transition has AND divergence preset', !!andRect, JSON.stringify(andRect));
   const beforeAndEdges = c.edges;
   if (andRect) await clickAt(andRect.x, andRect.y);
+  await sleep(400);
+  await cdp.evaluate(`[...document.querySelectorAll('.insert-chooser .btn')].find((b) => b.textContent.includes('Nueva rama'))?.click()`);
+  await sleep(900);
   c = await counts();
   check('AND preset creates divergence + rendered edge', c.divergences >= 1 && c.edges === beforeAndEdges + 1, JSON.stringify(c));
 

@@ -253,6 +253,7 @@ function Shell() {
   const [saveConflict, setSaveConflict] = useState(false);
   const [trashEntries, setTrashEntries] = useState<TrashEntry[]>([]);
   const [insertChooser, setInsertChooser] = useState<{ edgeId: string; x: number; y: number } | null>(null);
+  const [presetChooser, setPresetChooser] = useState<{ nodeId: string; preset: string; edgeId: string; x: number; y: number } | null>(null);
   const [editorClosedId, setEditorClosedId] = useState<string | null>(null);
   const [mouseFlow, setMouseFlow] = useState<{ x: number; y: number } | null>(null);
   const mouseRafRef = useRef(0);
@@ -777,7 +778,7 @@ function Shell() {
   // element for a direction, already connected. `preset` comes from the
   // node's PresetBar ('gm-create-preset' events dispatched in nodes.tsx).
   const createContinuation = useCallback(
-    (id: string, preset: string) => {
+    (id: string, preset: string, opts?: { branch?: 'new' }) => {
       if (lockedRef.current) return;
       const src = nodesRef.current.find((n) => n.id === id);
       if (!src) return;
@@ -785,6 +786,29 @@ function Shell() {
       const isSplit = src.type === 'andSplit' || src.type === 'orSplit';
       const isJoin =
         src.type === 'andJoin' || src.type === 'orJoin' || src.type === 'andNode' || src.type === 'orNode';
+      // Owning step of an action chain (walk incoming edges backwards).
+      const findOwnerStep = (fromId: string): AnyNode | undefined => {
+        let cur: AnyNode | undefined = nodesRef.current.find((n) => n.id === fromId);
+        const guard = new Set<string>();
+        while (cur && !guard.has(cur.id)) {
+          guard.add(cur.id);
+          const inc = edgesRef.current.find((e) => e.target === cur!.id);
+          const s = inc ? nodesRef.current.find((n) => n.id === inc.source) : undefined;
+          if (!s) return undefined;
+          if (isStepType(s.type)) return s;
+          cur = s;
+        }
+        return undefined;
+      };
+      const parallelActionY = (step: AnyNode, fallback: number) => {
+        let maxBottom = -Infinity;
+        for (const e of edgesRef.current) {
+          if (e.source !== step.id) continue;
+          const t = nodesRef.current.find((n) => n.id === e.target);
+          if (t && isActionType(t.type)) maxBottom = Math.max(maxBottom, t.position.y + nodeSize(t as any).h);
+        }
+        return maxBottom === -Infinity ? fallback : maxBottom + 40;
+      };
       // Divergence handles live on a 50px offset grid; snap to the nearest real one.
       const gridOffset = (width: number) => {
         let best = 0;
@@ -804,40 +828,51 @@ function Shell() {
             pos = { x: src.position.x + (w / 2 - 30), y: src.position.y + h + 40 };
             sourceHandle = `source-${gridOffset(w) / 10}`; // join bottom handles are source-<offset/10>
           }
+          if (opts?.branch === 'new') pos = { ...pos, x: pos.x + 140 };
           break;
         case 'and':
         case 'or':
           type = preset === 'and' ? 'andSplit' : 'orSplit';
           pos = { x: src.position.x + 30 - w / 2, y: src.position.y + h + 40 };
+          if (opts?.branch === 'new') pos = { ...pos, x: pos.x + 140 };
           break;
         case 'loop':
           type = 'loopNode';
           pos = { x: src.position.x + (isStepType(src.type) ? w / 2 - 12 : 18), y: src.position.y + h + 40 };
+          if (opts?.branch === 'new') pos = { ...pos, x: pos.x + 140 };
           break;
-        case 'action-right':
+        case 'action-right': {
           type = 'action';
-          pos = { x: src.position.x + w + 30, y: src.position.y + (h - 120) / 2 };
           sourceHandle = 'right';
           targetHandle = 'left';
-          break;
-        case 'action-below': {
-          type = 'action';
-          // Parallel action of the same step: walk the chain backwards to
-          // the owning step (grafcet.io attaches it to the step, not chained).
-          let owner: AnyNode | undefined;
-          let cur: AnyNode = src;
-          const guard = new Set<string>();
-          while (cur && !guard.has(cur.id)) {
-            guard.add(cur.id);
-            const inc = edgesRef.current.find((e) => e.target === cur.id);
-            const s = inc ? nodesRef.current.find((n) => n.id === inc.source) : undefined;
-            if (!s) break;
-            if (isStepType(s.type)) {
-              owner = s;
+          if (opts?.branch === 'new' && isActionType(src.type)) {
+            // New parallel action under the owner's existing action stack.
+            const owner = findOwnerStep(src.id);
+            if (owner) {
+              const ow = nodeSize(owner as any);
+              sourceId = owner.id;
+              pos = {
+                x: owner.position.x + ow.w + 30,
+                y: parallelActionY(owner, src.position.y + (h - 120) / 2),
+              };
               break;
             }
-            cur = s;
           }
+          if (opts?.branch === 'new' && isStepType(src.type)) {
+            pos = {
+              x: src.position.x + w + 30,
+              y: parallelActionY(src, src.position.y + (h - 120) / 2),
+            };
+            break;
+          }
+          pos = { x: src.position.x + w + 30, y: src.position.y + (h - 120) / 2 };
+          break;
+        }
+        case 'action-below': {
+          type = 'action';
+          // Parallel action of the same step: attach to the owning step
+          // (grafcet.io attaches it to the step, not chained).
+          const owner = findOwnerStep(src.id);
           if (owner) {
             sourceId = owner.id;
             sourceHandle = 'right';
@@ -874,6 +909,7 @@ function Shell() {
             pos = { x: src.position.x + (w / 2 - 30), y: src.position.y + h + 40 };
             sourceHandle = 'right'; // forced boxes only expose left/right handles
           }
+          if (opts?.branch === 'new' && !isSplit) pos = { ...pos, x: pos.x + 140 };
           break;
       }
       pushHistory();
@@ -919,14 +955,42 @@ function Shell() {
     [createContinuation],
   );
 
+  // Preset on an already-connected direction: ask insert-in-branch vs new
+  // branch instead of guessing. Free directions create directly.
+  const openPresetChooser = useCallback(
+    (id: string, preset: string, clientX?: number, clientY?: number) => {
+      const src = nodesRef.current.find((n) => n.id === id);
+      if (!src) return;
+      const out = edgesRef.current.filter((e) => e.source === src.id);
+      let occupied: AnyEdge | undefined;
+      if (preset === 'action-right') occupied = out.find((e) => e.sourceHandle === 'right');
+      else if (preset === 'action-below') occupied = undefined;
+      else if (src.type === 'forcedCommand') occupied = out[0];
+      else if (src.type === 'andSplit' || src.type === 'orSplit') occupied = undefined; // splits always add a branch
+      else occupied = out.find((e) => e.sourceHandle === 'bottom');
+      if (!occupied) {
+        createContinuation(id, preset);
+        return;
+      }
+      setPresetChooser({
+        nodeId: id,
+        preset,
+        edgeId: occupied.id,
+        x: Math.max(8, Math.min(window.innerWidth - 270, (clientX ?? window.innerWidth / 2) - 95)),
+        y: Math.max(8, Math.min(window.innerHeight - 170, (clientY ?? window.innerHeight / 2) + 10)),
+      });
+    },
+    [createContinuation],
+  );
+
   useEffect(() => {
     const h = (e: Event) => {
       const d = (e as CustomEvent).detail || {};
-      if (d.id) createContinuation(d.id, String(d.preset || 'step'));
+      if (d.id) openPresetChooser(d.id, String(d.preset || 'step'), d.x, d.y);
     };
     window.addEventListener('gm-create-preset', h);
     return () => window.removeEventListener('gm-create-preset', h);
-  }, [createContinuation]);
+  }, [openPresetChooser]);
 
   // Insert intermediate elements on an existing edge (hover "+" on the wire).
   // The downstream component ripples along the insertion axis to make room;
@@ -1367,6 +1431,7 @@ function Shell() {
         setConfirmNew(false);
         setConfirmCloseOthers(false);
         setInsertChooser(null);
+        setPresetChooser(null);
         setOverflowOpen(false);
         return;
       }
@@ -2919,6 +2984,68 @@ function Shell() {
                   ＋ {chain.map(typeLabel).join(' + ')}
                 </button>
               ))}
+            </div>
+          </div>
+        );
+      })()}
+
+      {presetChooser && (() => {
+        const ps = nodes.find((n) => n.id === presetChooser.nodeId);
+        const pe = edges.find((e) => e.id === presetChooser.edgeId);
+        const pt = pe ? nodes.find((n) => n.id === pe.target) : undefined;
+        if (!ps || !pe || !pt) return null;
+        const typeLabel = (t: string) =>
+          t === 'step'
+            ? tr('step')
+            : t === 'transition'
+              ? tr('transition')
+              : t === 'action'
+                ? tr('action')
+                : t === 'andSplit' || t === 'and'
+                  ? 'AND'
+                  : t === 'orSplit' || t === 'or'
+                    ? 'OR'
+                    : t === 'loopNode' || t === 'loop'
+                      ? tr('feedback')
+                      : t;
+        const chainLbl = insertionChain(ps.type, pt.type).map(typeLabel).join(' + ');
+        return (
+          <div
+            className="dialog-backdrop"
+            style={{ background: 'transparent' }}
+            onPointerDown={(e) => e.target === e.currentTarget && setPresetChooser(null)}
+          >
+            <div
+              className="dialog insert-chooser"
+              style={{ position: 'fixed', left: presetChooser.x, top: presetChooser.y, margin: 0 }}
+              onPointerDown={(e) => e.stopPropagation()}
+            >
+              <p className="muted" style={{ margin: '2px 4px 6px' }}>
+                {tr('insertElements')}
+              </p>
+              <button
+                type="button"
+                className="btn small block"
+                onClick={() => {
+                  const eid = presetChooser.edgeId;
+                  setPresetChooser(null);
+                  insertOnEdge(eid);
+                }}
+              >
+                ＋ {chainLbl} ({tr('inExistingBranch')})
+              </button>
+              <button
+                type="button"
+                className="btn small block"
+                onClick={() => {
+                  const nid = presetChooser.nodeId;
+                  const pr = presetChooser.preset;
+                  setPresetChooser(null);
+                  createContinuation(nid, pr, { branch: 'new' });
+                }}
+              >
+                ＋ {typeLabel(presetChooser.preset)} ({tr('newBranch')})
+              </button>
             </div>
           </div>
         );

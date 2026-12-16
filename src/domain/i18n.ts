@@ -200,6 +200,8 @@ const es = {
   importTable: 'Importar',
   exportTable: 'Exportar',
   insertElements: 'Insertar elementos…',
+  inExistingBranch: 'en la rama existente',
+  newBranch: 'Nueva rama',
   errors: 'Errores',
   warnings: 'Advertencias',
 } as const;
@@ -404,6 +406,8 @@ const en: Record<DictKey, string> = {
   importTable: 'Import',
   exportTable: 'Export',
   insertElements: 'Insert elements…',
+  inExistingBranch: 'in the existing branch',
+  newBranch: 'New branch',
   errors: 'Errors',
   warnings: 'Warnings',
 };

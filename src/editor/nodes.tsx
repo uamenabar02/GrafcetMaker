@@ -31,7 +31,7 @@ function PresetBar({ id, below = [], right = [] }: { id: string; below?: PresetK
   const fire = (preset: PresetKey) => (e: React.MouseEvent) => {
     e.stopPropagation();
     if ((window as any).__gmLocked) return;
-    window.dispatchEvent(new CustomEvent('gm-create-preset', { detail: { id, preset } }));
+    window.dispatchEvent(new CustomEvent('gm-create-preset', { detail: { id, preset, x: e.clientX, y: e.clientY } }));
   };
   const btn = (p: PresetKey, cls: string) => (
     <button
