@@ -1533,6 +1533,19 @@ function Shell() {
         return;
       }
       if (typing) return;
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        e.preventDefault();
+        if (lockedRef.current) return;
+        const ids = nodesRef.current.filter((n) => n.selected).map((n) => n.id);
+        if (ids.length > 0) {
+          for (const id of ids) {
+            deleteNode(id);
+          }
+        } else if (selectedEdgeId) {
+          deleteEdge(selectedEdgeId);
+        }
+        return;
+      }
       if (e.key === '+' || e.key === '=') { rf.zoomIn({ duration: 180 }); return; }
       if (e.key === '-') { rf.zoomOut({ duration: 180 }); return; }
       const mod = e.ctrlKey || e.metaKey;
@@ -1568,7 +1581,7 @@ function Shell() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [addNode, copySelected, pasteClipboard, pushHistory, redo, rf, saveNow, setEdges, setNodes, undo]);
+  }, [addNode, copySelected, pasteClipboard, deleteEdge, deleteNode, pushHistory, redo, rf, saveNow, selectedEdgeId, setEdges, setNodes, undo]);
 
   // ---- library actions -------------------------------------------------------------
   const refreshRecords = useCallback(async () => {
@@ -2582,7 +2595,6 @@ function Shell() {
           onEdgesChange={onEdgesChange}
           onConnect={onConnect}
           onBeforeDelete={onBeforeDelete}
-          onDelete={({ nodes }) => nodes.forEach((n) => deleteNode(n.id))}
           onNodeDragStart={() => pushHistory()}
           onNodeDrag={onNodeDrag}
           onNodeDragStop={() => setGuides({ x: null, y: null })}
@@ -2602,7 +2614,7 @@ function Shell() {
           nodesConnectable={!locked}
           elementsSelectable
           edgesFocusable={!locked}
-          deleteKeyCode={locked ? [] : ['Delete', 'Backspace']}
+          deleteKeyCode={[]}
         >
           <Background variant={BackgroundVariant.Dots} gap={20} size={1.4} />
           {showMinimap && (
