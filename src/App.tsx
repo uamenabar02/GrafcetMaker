@@ -1433,8 +1433,33 @@ function Shell() {
     (id: string) => {
       if (lockedRef.current) return;
       pushHistory();
+      const node = nodesRef.current.find((n) => n.id === id);
+      const isChainNode = node ? isStepType(node.type) || isTransitionType(node.type) : false;
+
+      const inEdges = edgesRef.current.filter((e) => e.target === id);
+      const outEdges = edgesRef.current.filter((e) => e.source === id);
+
+      let newEdges = edgesRef.current.filter((e) => e.source !== id && e.target !== id);
+
+      if (isChainNode && inEdges.length > 0 && outEdges.length > 0) {
+        // Splice the deleted node out of the chain: connect each incoming
+        // source directly to each outgoing target, preserving the line.
+        for (const inEdge of inEdges) {
+          for (const outEdge of outEdges) {
+            newEdges.push({
+              id: `e-${inEdge.source}-${outEdge.target}-${uid('splice')}`,
+              source: inEdge.source,
+              target: outEdge.target,
+              sourceHandle: inEdge.sourceHandle,
+              targetHandle: outEdge.targetHandle,
+              type: 'grafcet',
+            });
+          }
+        }
+      }
+
       setNodes(nodesRef.current.filter((n) => n.id !== id));
-      setEdges(edgesRef.current.filter((e) => e.source !== id && e.target !== id));
+      setEdges(newEdges);
       setSelectedIds([]);
     },
     [pushHistory, setEdges, setNodes],
