@@ -298,7 +298,7 @@ button { font: inherit; color: inherit; }
   white-space: nowrap; font-size: 16px;
 }
 
-.gm-action { position: relative; height: 110px; }
+.gm-action { position: relative; height: 92px; }
 .gm-action-anno { position: absolute; top: 0; left: 0; right: 0; height: 24px; font-size: 14px; }
 .gm-action-anno-left { position: absolute; left: 8px; }
 .gm-action-anno-right { position: absolute; right: 8px; }
