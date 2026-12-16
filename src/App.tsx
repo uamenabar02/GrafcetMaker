@@ -965,7 +965,7 @@ function Shell() {
       let occupied: AnyEdge | undefined;
       if (preset === 'action-right') occupied = out.find((e) => e.sourceHandle === 'right');
       else if (preset === 'action-below') occupied = undefined;
-      else if (preset === 'and' || preset === 'or') occupied = undefined; // divergences create directly, never ask
+      else if (preset === 'and' || preset === 'or' || preset === 'loop') occupied = undefined; // divergences + realimentation create directly, never ask
       else if (src.type === 'forcedCommand') occupied = out[0];
       else if (src.type === 'andSplit' || src.type === 'orSplit') occupied = undefined; // splits always add a branch
       else occupied = out.find((e) => e.sourceHandle === 'bottom');
