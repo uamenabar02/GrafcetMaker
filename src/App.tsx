@@ -2582,6 +2582,7 @@ function Shell() {
           onEdgesChange={onEdgesChange}
           onConnect={onConnect}
           onBeforeDelete={onBeforeDelete}
+          onDelete={({ nodes }) => nodes.forEach((n) => deleteNode(n.id))}
           onNodeDragStart={() => pushHistory()}
           onNodeDrag={onNodeDrag}
           onNodeDragStop={() => setGuides({ x: null, y: null })}
