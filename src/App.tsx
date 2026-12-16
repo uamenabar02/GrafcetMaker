@@ -821,6 +821,11 @@ function Shell() {
       let sourceHandle = 'bottom';
       let targetHandle: string | undefined = 'top';
       let sourceId = src.id;
+      // When inserting a divergence into an existing bottom connection,
+      // we reroute source->oldTarget through source->split->oldTarget.
+      let oldEdgeId: string | null = null;
+      let oldEdgeTarget: string | null = null;
+      let oldEdgeTargetHandle: string | undefined = undefined;
       switch (preset) {
         case 'transition':
           type = 'transition';
@@ -834,6 +839,16 @@ function Shell() {
         case 'or':
           type = preset === 'and' ? 'andSplit' : 'orSplit';
           pos = { x: src.position.x + 30 - w / 2, y: src.position.y + h + 40 };
+          // If there's an existing bottom connection, insert the divergence
+          // into it (like the wire '+' button) instead of creating a new branch.
+          const existingBottom = edgesRef.current.find(
+            (e) => e.source === src.id && e.sourceHandle === 'bottom'
+          );
+          if (existingBottom) {
+            oldEdgeId = existingBottom.id;
+            oldEdgeTarget = existingBottom.target;
+            oldEdgeTargetHandle = existingBottom.targetHandle ?? undefined;
+          }
           if (opts?.branch === 'new') pos = { ...pos, x: pos.x + 140 };
           break;
         case 'loop':
@@ -926,8 +941,56 @@ function Shell() {
         targetHandle,
         type: 'grafcet',
       };
-      setNodes([...nodesRef.current.map((n) => ({ ...n, selected: n.id === node.id })), node]);
-      setEdges([...edgesRef.current, edge]);
+
+      // If we inserted the divergence into an existing bottom connection,
+      // replace the old direct edge with source->split->oldTarget chain.
+      let finalEdges = [...edgesRef.current, edge];
+      if (oldEdgeId && oldEdgeTarget) {
+        finalEdges = finalEdges.filter((e) => e.id !== oldEdgeId);
+        const splitNode = nodesRef.current.find((n) => n.id === node.id);
+        const splitHandle = splitNode ? `source-${gridOffset(splitNode.width || 260) / 10}` : 'source-13';
+        finalEdges.push({
+          id: `e-${node.id}-${oldEdgeTarget}`,
+          source: node.id,
+          target: oldEdgeTarget,
+          sourceHandle: splitHandle,
+          targetHandle: oldEdgeTargetHandle,
+          type: 'grafcet',
+        });
+      }
+
+      // Build final nodes: add the new split node, then ripple oldTarget
+      // downstream so it doesn't collide with the inserted split node.
+      let finalNodes = [...nodesRef.current.map((n) => ({ ...n, selected: n.id === node.id })), node];
+      if (oldEdgeId && oldEdgeTarget) {
+        const dst = nodesRef.current.find((n) => n.id === oldEdgeTarget);
+        if (dst) {
+          const splitHeight = node.height || 16;
+          const shift = Math.max(0, node.position.y + splitHeight + 40 - dst.position.y);
+          if (shift > 0) {
+            const reach = new Set<string>([oldEdgeTarget]);
+            const stack = [oldEdgeTarget];
+            while (stack.length) {
+              const cur = stack.pop()!;
+              for (const e of edgesRef.current) {
+                if (e.source === cur && !reach.has(e.target)) {
+                  reach.add(e.target);
+                  stack.push(e.target);
+                }
+              }
+            }
+            const forward = (n: AnyNode) => n.position.y >= dst.position.y - 1;
+            finalNodes = finalNodes.map((n) =>
+              reach.has(n.id) && forward(n)
+                ? { ...n, position: { ...n.position, y: n.position.y + shift } }
+                : n
+            );
+          }
+        }
+      }
+
+      setNodes(finalNodes);
+      setEdges(finalEdges);
       setSelectedIds([node.id]);
     },
     [makeRFNode, pushHistory, setEdges, setNodes],
