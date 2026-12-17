@@ -22,6 +22,14 @@ export interface SimState {
   conflicts: string[];
 }
 
+/** A live simulation input (variable) that a user can drive. */
+export interface SimInputMeta {
+  /** Input name, e.g. PP1 / C1 / X1 (uppercase). */
+  name: string;
+  /** Numeric (VARIABLE) vs boolean (Pulsador/Interruptor). */
+  numeric: boolean;
+}
+
 /** Engine input values: Pulsador/Interruptor flags (0/1) and VARIABLE numerics. */
 export type SimInputs = Record<string, number>;
 

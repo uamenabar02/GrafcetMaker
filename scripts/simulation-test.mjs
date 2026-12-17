@@ -1,10 +1,10 @@
 // GrafcetMaker simulator live test: launches the PACKAGED Electron app with an
 // isolated temp profile + library, opens a fixture diagram via the CLI argument
 // (the real file-association path), and drives the simulator over CDP:
-//  1) entering simulation shows the transport bar and highlights the initial step
-//  2) the input panel auto-generates a control for the condition's identifier
-//  3) setting that input and stepping evolves the active step (I1 releases 10)
-//  4) exiting simulation removes the bar and clears the highlight
+//  1) the I/O dock opens and offers the diagram's detected inputs as table rows
+//  2) entering simulation shows the transport bar + live value column
+//  3) setting the input and stepping evolves the active step (PP1 releases 10)
+//  4) exiting simulation removes the bar and the live controls, keeps the dock
 // Usage: npm run dist:win && node scripts/simulation-test.mjs
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
@@ -178,7 +178,36 @@ try {
   check('fixture diagram opens', !!title, title || '');
   await sleep(1500); // let the canvas settle after fitView
 
-  // 1) enter simulation
+  // 1) I/O dock opens and detects the diagram's inputs as a button
+  await click(app, '.io-dock-btn');
+  await sleep(400);
+  const dockVisible = await app.evaluate(`!!document.querySelector('.symbols-dock')`);
+  check('I/O dock opens from the header', dockVisible);
+  const detectedBtn = await app.evaluate(`!!document.querySelector('.add-detected-btn')`);
+  check('diagram inputs offered as "Add detected"', detectedBtn);
+  // Row names live in <input value>, which is NOT part of textContent.
+  const hasPP1Row = () =>
+    app.evaluate(
+      `[...document.querySelectorAll('.symbols-dock table tbody tr')].some((tr) => {
+         const nameInput = tr.querySelector('input');
+         return nameInput && nameInput.value.trim().toUpperCase() === 'PP1';
+       })`,
+    );
+  await click(app, '.add-detected-btn');
+  const rowAdded = await hasPP1Row();
+  check('detected PP1 added to the symbol table', rowAdded);
+  const liveHeader = await app.evaluate(
+    `[...document.querySelectorAll('.symbols-dock table thead th')].some((th) => /live|valor/i.test(th.textContent || ''))`,
+  );
+  check('symbol table has a Live value column', liveHeader);
+  const dashBefore = await app.evaluate(
+    `[...document.querySelectorAll('.symbols-dock table tbody tr')].some(
+       (tr) => (tr.querySelector('input')?.value || '').trim().toUpperCase() === 'PP1'
+         && tr.querySelector('.sim-live-dash')?.textContent === '—')`,
+  );
+  check('live value is a dash outside simulation', dashBefore);
+
+  // 2) enter simulation — the PP1 row now carries its live control
   await click(app, '.sim-enter-btn');
   await sleep(600);
   const barVisible = await app.evaluate(`!!document.querySelector('.sim-bar')`);
@@ -189,14 +218,12 @@ try {
   check('initial step highlighted at start', activeLabel === '0', `active="${activeLabel}"`);
   const editingLocked = await app.evaluate(`!!(window.__gmLocked)`);
   check('editing disabled during simulation', editingLocked);
-
-  // 2) the dock auto-opens with the live inputs (PP1 comes from the comment)
   const dockAuto = await app.evaluate(`!!document.querySelector('.symbols-dock')`);
-  check('simulation auto-opens the I/O dock', dockAuto);
+  check('simulation keeps the I/O dock open', dockAuto);
   const inputVisible = await app.evaluate(
     `!!document.querySelector('.symbols-dock .sim-toggle[title="PP1"]')`,
   );
-  check('I/O dock shows the live PP1 variable', inputVisible);
+  check('PP1 row shows its live control while simulating', inputVisible);
   const barInputs = await app.evaluate(`!!document.querySelector('.sim-bar .sim-inputs')`);
   check('simulation bar no longer shows inputs', !barInputs);
 
@@ -229,9 +256,9 @@ try {
   check('exit clears the active highlight', activeGone);
   const stillUnlocked = await app.evaluate(`!(window.__gmLocked)`);
   check('lock restored after exit', stillUnlocked);
-  const inputsGone = await app.evaluate(`!document.querySelector('.sim-inputs-panel')`);
+  const inputsGone = await app.evaluate(`!document.querySelector('.symbols-dock .sim-live-cell')`);
   const dockStill = await app.evaluate(`!!document.querySelector('.symbols-dock table')`);
-  check('live inputs leave with simulation', inputsGone);
+  check('live controls leave with simulation', inputsGone);
   check('I/O dock stays open after simulation', dockStill);
 
   // 6) the header toggle closes the dock

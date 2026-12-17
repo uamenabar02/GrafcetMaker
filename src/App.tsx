@@ -61,10 +61,9 @@ import { baseName, downloadBlob, exportExt, exportToBlob } from './export/export
 import { SymbolsDialog, SymbolsPicker, type PickerField } from './editor/Symbols';
 import type { SymbolEntry, VersionEntry } from './domain/model';
 import SimulationPanel from './simulation/SimulationPanel';
-import SimInputsPanel, { type SimInputMeta } from './simulation/SimInputsPanel';
 import { compileDiagram, createInitialState, tick, type CompiledDiagram } from './simulation/engine';
 import { collectInputs } from './simulation/conditions';
-import { TICK_SECONDS, type SimInputs, type SimState } from './simulation/state';
+import { TICK_SECONDS, type SimInputMeta, type SimInputs, type SimState } from './simulation/state';
 
 type AnyNode = any;
 type AnyEdge = Edge;
@@ -1601,6 +1600,38 @@ function Shell() {
     [currentFile, currentId, records, upsertRecord],
   );
 
+  // Inputs the diagram itself references (tag-like identifiers in its
+  // receptivities) — offered to be added to the symbol table in one click.
+  const detectedInputMeta = useMemo(() => {
+    try {
+      const compiled = compileDiagram(currentFile);
+      const meta = new Map<string, boolean>();
+      for (const t of compiled.transitions) collectInputs(t.cond, meta);
+      for (const a of compiled.actions) collectInputs(a.cond, meta);
+      return [...meta.entries()]
+        .sort((a, b) => (a[0] < b[0] ? -1 : 1))
+        .map(([name, numeric]) => ({ name, numeric }));
+    } catch {
+      return [] as SimInputMeta[];
+    }
+  }, [currentFile]);
+
+  const detectedMissing = useMemo(
+    () => detectedInputMeta.filter((m) => !symbols.some((s) => s.name.trim().toUpperCase() === m.name)),
+    [detectedInputMeta, symbols],
+  );
+
+  const detectedSymbols = useMemo(
+    () =>
+      detectedMissing.map((m) => ({
+        name: m.name,
+        description: '',
+        address: '',
+        kind: m.numeric ? 'variable' : 'input',
+      })) as SymbolEntry[],
+    [detectedMissing],
+  );
+
   // ---- clipboard ---------------------------------------------------------------
   const copySelected = useCallback(() => {
     const sel = nodesRef.current.filter((n) => n.selected || selectedIds.includes(n.id));
@@ -2983,17 +3014,13 @@ function Shell() {
               usageCounts={symbolUsage}
               onExportSymbols={(v, f) => void exportSymbolsCsv(v, f)}
               onClose={() => setSymbolsDockOpen(false)}
+              simulating={simMode}
+              liveInputs={simInputs}
+              liveInputMeta={simInputMeta}
+              onSetLiveInput={(n, v) => setSimInput(n, v)}
+              onPulseLiveInput={(n, down) => setSimInput(n, down ? 1 : 0)}
+              detectedEntries={detectedSymbols}
             />
-            {simMode && (
-              <SimInputsPanel
-                lang={lang}
-                tr={tr}
-                inputs={simInputs}
-                inputMeta={simInputMeta}
-                onSetInput={(n, v) => setSimInput(n, v)}
-                onPulse={(n, down) => setSimInput(n, down ? 1 : 0)}
-              />
-            )}
             <div
               className="dock-resize"
               role="separator"
@@ -3165,6 +3192,12 @@ function Shell() {
           usageCounts={symbolUsage}
           onExportSymbols={(v, f) => void exportSymbolsCsv(v, f)}
           onClose={() => setSymbolsOpen(false)}
+          simulating={simMode}
+          liveInputs={simInputs}
+          liveInputMeta={simMode ? simInputMeta : detectedInputMeta}
+          onSetLiveInput={(n, v) => setSimInput(n, v)}
+          onPulseLiveInput={(n, down) => setSimInput(n, down ? 1 : 0)}
+          detectedEntries={detectedSymbols}
         />
       )}
 

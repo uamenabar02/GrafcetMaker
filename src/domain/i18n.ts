@@ -218,6 +218,8 @@ const es = {
   simActive: 'Etapas activas',
   simMode: 'Modo simulación',
   simHint: 'Espacio: paso · Enter: iniciar/pausar · Esc: salir',
+  liveValue: 'Valor en vivo',
+  addDetected: 'Añadir detectadas',
 } as const;
 
 export type DictKey = keyof typeof es;
@@ -438,6 +440,8 @@ const en: Record<DictKey, string> = {
   simActive: 'Active steps',
   simMode: 'Simulation mode',
   simHint: 'Space: step · Enter: start/stop · Esc: exit',
+  liveValue: 'Live value',
+  addDetected: 'Add detected',
 };
 
 export const dict: Record<Lang, Record<DictKey, string>> = { es, en };

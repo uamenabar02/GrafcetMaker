@@ -266,15 +266,8 @@ button { font: inherit; color: inherit; }
 .symbols-dock .dialog-head h2 { font-size: 13px; margin: 0; }
 .symbols-dock-body > div:last-child { flex: 1; min-height: 0; }
 
-/* ---------- live simulation inputs (inside the I/O dock) ---------- */
-.sim-inputs-panel { flex: none; border-top: 2px solid var(--border); background: var(--panel-2); display: flex; flex-direction: column; max-height: 46%; }
-.sim-inputs-head {
-  display: flex; align-items: center; gap: 8px;
-  padding: 7px 10px; border-bottom: 1px solid var(--border); font-size: 12px;
-}
-.sim-inputs-body { overflow-y: auto; padding: 8px 10px; display: flex; flex-direction: column; gap: 5px; }
-.sim-inputs-empty { margin: 2px 0; font-size: 12px; }
-.sim-input-row { display: flex; align-items: center; gap: 6px; font-size: 12.5px; }
+/* ---------- live value cell in the I/O symbols table ---------- */
+.sim-live-cell { display: inline-flex; align-items: center; gap: 4px; }
 .sim-input-name { font-weight: 700; font-family: ui-monospace, SFMono-Regular, monospace; }
 .sim-toggle { padding: 3px 9px; font-size: 11.5px; min-width: 32px; }
 .sim-toggle.active { background: var(--ink); color: var(--panel); border-color: var(--ink); }

@@ -5,6 +5,7 @@ import { PLC_FORMATS, acceptForFormat, type PlcFormat, type PlcVendor } from '..
 import { parsePlcXlsx } from '../domain/xlsx';
 import { parsePlcXml } from '../domain/siemens';
 import type { DictKey } from '../domain/i18n';
+import type { SimInputMeta } from '../simulation/state';
 
 const KIND_LABELS: Record<SymbolKind, { es: string; en: string }> = {
   input: { es: 'Entrada', en: 'Input' },
@@ -29,9 +30,17 @@ interface TableProps {
   usageCounts?: Record<string, number>;
   /** Docked mode: render the table inline (left column) instead of a modal. */
   docked?: boolean;
+  /** Live simulation wiring (the Live value column, only meaningful while simulating). */
+  simulating?: boolean;
+  liveInputs?: Record<string, number>;
+  liveInputMeta?: SimInputMeta[];
+  onSetLiveInput?: (name: string, value: number) => void;
+  onPulseLiveInput?: (name: string, down: boolean) => void;
+  /** Offer the diagram's own detected inputs as table rows. */
+  detectedEntries?: SymbolEntry[];
 }
 
-export function SymbolsDialog({ symbols, diagramTitle, lang, tr, onChange, onClose, onExportSymbols, usageCounts, docked }: TableProps) {
+export function SymbolsDialog({ symbols, diagramTitle, lang, tr, onChange, onClose, onExportSymbols, usageCounts, docked, simulating, liveInputs, liveInputMeta, onSetLiveInput, onPulseLiveInput, detectedEntries }: TableProps) {
   const [list, setList] = useState<SymbolEntry[]>(symbols);
   const [importMsg, setImportMsg] = useState('');
   const [vendor, setVendor] = useState<PlcVendor>('siemens');
@@ -47,6 +56,11 @@ export function SymbolsDialog({ symbols, diagramTitle, lang, tr, onChange, onClo
   };
   const patch = (i: number, p: Partial<SymbolEntry>) =>
     update(list.map((s, j) => (j === i ? { ...s, ...p } : s)));
+  // Live-value lookup by symbol name (simulation inputs are uppercased).
+  const liveMetaOf = (name: string): SimInputMeta | null => {
+    const key = String(name || '').trim().toUpperCase();
+    return (liveInputMeta || []).find((m) => m.name === key) || null;
+  };
   const th = { padding: '6px 8px', textAlign: 'left' as const, fontSize: 12, color: 'var(--muted)' };
   const inp: React.CSSProperties = {
     width: '100%', padding: '7px 9px', borderRadius: 8, border: '1px solid var(--border)',
@@ -131,6 +145,24 @@ export function SymbolsDialog({ symbols, diagramTitle, lang, tr, onChange, onClo
           >
             ＋
           </button>
+          {detectedEntries && detectedEntries.length > 0 && (
+            <button
+              type="button"
+              className="btn small add-detected-btn"
+              onClick={() => {
+                const have = new Set(list.map((s) => s.name.toLowerCase()));
+                const added = detectedEntries.filter((e) => !have.has(e.name.toLowerCase()));
+                if (added.length) update([...list, ...added]);
+              }}
+              title={
+                lang === 'es'
+                  ? 'Añadir las entradas detectadas en el GRAFCET como símbolos'
+                  : 'Add the inputs detected in the GRAFCET as symbols'
+              }
+            >
+              ⤓ {tr('addDetected')} ({detectedEntries.length})
+            </button>
+          )}
           <button type="button" className="icon-btn" onClick={onClose} aria-label={tr('close')}>
             ✕
           </button>
@@ -145,7 +177,8 @@ export function SymbolsDialog({ symbols, diagramTitle, lang, tr, onChange, onClo
                 <th style={th}>{lang === 'es' ? 'Nombre' : 'Name'}</th>
                 <th style={th}>{lang === 'es' ? 'Descripción' : 'Description'}</th>
                 <th style={th}>{lang === 'es' ? 'Dirección' : 'Address'}</th>
-                <th style={{ ...th, width: 40 }} />
+                <th style={{ ...th, width: 104 }}>{tr('liveValue')}</th>
+              <th style={{ ...th, width: 40 }} />
               </tr>
             </thead>
             <tbody>
@@ -176,6 +209,46 @@ export function SymbolsDialog({ symbols, diagramTitle, lang, tr, onChange, onClo
                       >
                         ×{usageCounts![s.name.trim().toUpperCase()]}
                       </span>
+                    )}
+                  </td>
+                  <td style={{ padding: 4 }}>
+                    {simulating && liveMetaOf(s.name) ? (
+                      liveMetaOf(s.name)!.numeric ? (
+                        <input
+                          className="sim-input-num"
+                          type="number"
+                          value={(liveInputs || {})[liveMetaOf(s.name)!.name] ?? 0}
+                          onChange={(e) =>
+                            onSetLiveInput?.(liveMetaOf(s.name)!.name, Number(e.target.value) || 0)
+                          }
+                        />
+                      ) : (
+                        <span className="sim-live-cell">
+                          <button
+                            type="button"
+                            className={`btn sim-toggle${(liveInputs || {})[liveMetaOf(s.name)!.name] ? ' active' : ''}`}
+                            onClick={() => {
+                              const m = liveMetaOf(s.name)!;
+                              onSetLiveInput?.(m.name, (liveInputs || {})[m.name] ? 0 : 1);
+                            }}
+                            title={s.name}
+                          >
+                            {((liveInputs || {})[liveMetaOf(s.name)!.name] ?? 0) !== 0 ? '1' : '0'}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn sim-pulse"
+                            title={tr('simPulsador')}
+                            onPointerDown={() => onPulseLiveInput?.(liveMetaOf(s.name)!.name, true)}
+                            onPointerUp={() => onPulseLiveInput?.(liveMetaOf(s.name)!.name, false)}
+                            onPointerLeave={() => onPulseLiveInput?.(liveMetaOf(s.name)!.name, false)}
+                          >
+                            ⎋
+                          </button>
+                        </span>
+                      )
+                    ) : (
+                      <span className="muted sim-live-dash">—</span>
                     )}
                   </td>
                   <td style={{ padding: 4 }}>
