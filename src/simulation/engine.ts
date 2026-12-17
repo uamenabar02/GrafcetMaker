@@ -271,11 +271,23 @@ export function tick(
   inputs: SimInputs,
   dt: number,
 ): SimState {
-  // 1. Fire every receptive transition whose condition is true, in a
-  //    deterministic order (position y → x → id).
-  const firing = compiled.transitions
-    .filter((t) => t.inputs.every((s) => state.activeSteps.has(s)) && evalCond(t.cond, inputs))
-    .sort((a, b) => a.order - b.order || (a.id < b.id ? -1 : 1));
+  // 1. Fire receptive transitions in a deterministic order (position y → x → id).
+  //    A step with SEVERAL outgoing transitions is an implicit OR divergence:
+  //    only ONE of them may fire per activation (IEC 60848). Once a step's
+  //    transition fires, that step is "consumed" and its other transitions are
+  //    skipped this tick, so the cycle continues on a single branch.
+  const sorted = [...compiled.transitions].sort(
+    (a, b) => a.order - b.order || (a.id < b.id ? -1 : 1),
+  );
+  const firing: CompiledTransition[] = [];
+  const consumed = new Set<string>();
+  for (const t of sorted) {
+    if (!t.inputs.every((s) => state.activeSteps.has(s))) continue;
+    if (!evalCond(t.cond, inputs)) continue;
+    if (t.inputs.some((s) => consumed.has(s))) continue; // OR: branch already taken
+    firing.push(t);
+    for (const s of t.inputs) consumed.add(s);
+  }
 
   const next = new Set(state.activeSteps);
 

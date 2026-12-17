@@ -220,6 +220,42 @@ export const pulseAction = file(
   [seq('e1', 's0', 't1'), seq('e2', 't1', 's1'), act('e3', 's1', 'a0')],
 );
 
+// 16. Implicit OR divergence: one step feeds TWO outgoing transitions
+//     (transition 20 "NO PD1" -> 30, transition 21 "PD1" -> 31), exactly as
+//     in AGILE TECH V2. Only one branch may continue (IEC 60848 OR).
+export const implicitOr = file(
+  [
+    node('s20', 'initialStep', 400, 400, { label: '20' }),
+    node('t20', 'transition', 300, 460, { label: 'NO PD1', comment: '' }),
+    node('s30', 'step', 300, 520, { label: '30' }),
+    node('t21', 'transition', 700, 460, { label: 'PD1', comment: '' }),
+    node('s31', 'step', 700, 520, { label: '31' }),
+  ],
+  [
+    seq('e1', 's20', 't20'),
+    seq('e2', 't20', 's30'),
+    seq('e3', 's20', 't21'),
+    seq('e4', 't21', 's31'),
+  ],
+);
+
+// 17. Same shape but BOTH transitions unconditional: exposes the
+//     "fires every receptive transition" bug (both branches would run).
+export const orBothUnconditional = file(
+  [
+    node('s20', 'initialStep', 400, 400, { label: '20' }),
+    node('t20', 'transition', 300, 460, { label: '' }),
+    node('s30', 'step', 300, 520, { label: '30' }),
+    node('t21', 'transition', 700, 460, { label: '' }),
+    node('s31', 'step', 700, 520, { label: '31' }),
+  ],
+  [
+    seq('e1', 's20', 't20'),
+    seq('e2', 't20', 's30'),
+    seq('e3', 's20', 't21'),
+    seq('e4', 't21', 's31'),
+  ],
+);
 // 15. Conflict: two active steps drive the same output through different actions.
 export const conflict = file(
   [

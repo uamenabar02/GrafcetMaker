@@ -10,10 +10,12 @@ import {
   conflict,
   continuousAction,
   delayedAction,
+  implicitOr,
   limitedAction,
   linear,
   loop,
   negation,
+  orBothUnconditional,
   orJoin,
   orSplit,
   orSplitPlain,
@@ -154,6 +156,21 @@ describe('evolution — divergences', () => {
   });
   it('OR split without branch transitions takes the first (leftmost) branch', () => {
     expect(activeOf(run(orSplitPlain, IN({}), 1))).toEqual(['sa']);
+  });
+});
+
+describe('evolution — OR by multiple outgoing transitions (implicit OR divergence)', () => {
+  it('complementary conditions pick exactly one branch', () => {
+    // PD1 absent -> "NO PD1" true -> main branch 30
+    expect(activeOf(run(implicitOr, IN({ PD1: 0 }), 1))).toEqual(['s30']);
+    // PD1 present -> branch 31
+    expect(activeOf(run(implicitOr, IN({ PD1: 1 }), 1))).toEqual(['s31']);
+  });
+  it('when both transitions are receptive, only ONE branch continues', () => {
+    // Both unconditional: the engine must NOT run both branches (IEC 60848 OR).
+    const s = run(orBothUnconditional, IN({}), 1);
+    expect(s.activeSteps.size).toBe(1);
+    expect(activeOf(s)).toEqual(['s30']); // leftmost / deterministic first
   });
 });
 
