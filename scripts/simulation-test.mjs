@@ -190,16 +190,22 @@ try {
   const editingLocked = await app.evaluate(`!!(window.__gmLocked)`);
   check('editing disabled during simulation', editingLocked);
 
-  // 2) input panel auto-generated from the comment receptivity (PP1)
+  // 2) the dock auto-opens with the live inputs (PP1 comes from the comment)
+  const dockAuto = await app.evaluate(`!!document.querySelector('.symbols-dock')`);
+  check('simulation auto-opens the I/O dock', dockAuto);
   const inputVisible = await app.evaluate(
-    `!!document.querySelector('.sim-toggle[title="PP1"]')`,
+    `!!document.querySelector('.symbols-dock .sim-toggle[title="PP1"]')`,
   );
-  check('input panel auto-generates PP1 control from the comment', inputVisible);
+  check('I/O dock shows the live PP1 variable', inputVisible);
+  const barInputs = await app.evaluate(`!!document.querySelector('.sim-bar .sim-inputs')`);
+  check('simulation bar no longer shows inputs', !barInputs);
 
-  // 3) set PP1=1 and step: transition fires, step 10 becomes active
-  await click(app, '.sim-toggle[title="PP1"]');
+  // 3) set PP1=1 in the dock and step: transition fires, step 10 becomes active
+  await click(app, '.symbols-dock .sim-toggle[title="PP1"]');
   await sleep(200);
-  const inputVal = await app.evaluate(`document.querySelector('.sim-toggle[title="PP1"]')?.textContent || ''`);
+  const inputVal = await app.evaluate(
+    `document.querySelector('.symbols-dock .sim-toggle[title="PP1"]')?.textContent || ''`,
+  );
   check('PP1 toggle switches to 1', inputVal.trim() === '1', `value=${inputVal}`);
   await click(app, '.sim-bar .sim-btn:nth-of-type(2)'); // Step (Start is 1st)
   await sleep(400);
@@ -214,7 +220,7 @@ try {
   const active3 = await app.evaluate(`document.querySelector('.gm-sim-active .gm-node-text')?.textContent?.trim() || ''`);
   check('unconditional transition advances to step 20', active3 === '20', `active="${active3}"`);
 
-  // 5) exit simulation
+  // 5) exit simulation: the dock stays (symbol table) but the live inputs go
   await click(app, '.sim-bar .sim-exit');
   await sleep(500);
   const barGone = await app.evaluate(`!document.querySelector('.sim-bar')`);
@@ -223,20 +229,16 @@ try {
   check('exit clears the active highlight', activeGone);
   const stillUnlocked = await app.evaluate(`!(window.__gmLocked)`);
   check('lock restored after exit', stillUnlocked);
+  const inputsGone = await app.evaluate(`!document.querySelector('.sim-inputs-panel')`);
+  const dockStill = await app.evaluate(`!!document.querySelector('.symbols-dock table')`);
+  check('live inputs leave with simulation', inputsGone);
+  check('I/O dock stays open after simulation', dockStill);
 
-  // 6) I/O dock: header toggle opens the left column, close hides it
+  // 6) the header toggle closes the dock
   await click(app, '.io-dock-btn');
-  await sleep(400);
-  const dockVisible = await app.evaluate(`!!document.querySelector('.symbols-dock')`);
-  check('I/O dock opens from the header', dockVisible);
-  const dockHasTable = await app.evaluate(
-    `!!document.querySelector('.symbols-dock table') && !!document.querySelector('.symbols-dock .btn.small')`,
-  );
-  check('I/O dock shows the symbol table + add control', dockHasTable);
-  await click(app, '.symbols-dock .icon-btn'); // ✕ closes the dock
   await sleep(300);
-  const dockGone = await app.evaluate(`!document.querySelector('.symbols-dock')`);
-  check('I/O dock closes', dockGone);
+  const dockGone2 = await app.evaluate(`!document.querySelector('.symbols-dock')`);
+  check('I/O dock closes from the header', dockGone2);
 } catch (e) {
   check('live simulation run completed', false, String(e?.message || e));
 } finally {

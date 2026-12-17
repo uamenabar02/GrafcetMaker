@@ -60,7 +60,8 @@ import FindReplaceDialog from './editor/FindReplaceDialog';
 import { baseName, downloadBlob, exportExt, exportToBlob } from './export/exporters';
 import { SymbolsDialog, SymbolsPicker, type PickerField } from './editor/Symbols';
 import type { SymbolEntry, VersionEntry } from './domain/model';
-import SimulationPanel, { type SimInputMeta } from './simulation/SimulationPanel';
+import SimulationPanel from './simulation/SimulationPanel';
+import SimInputsPanel, { type SimInputMeta } from './simulation/SimInputsPanel';
 import { compileDiagram, createInitialState, tick, type CompiledDiagram } from './simulation/engine';
 import { collectInputs } from './simulation/conditions';
 import { TICK_SECONDS, type SimInputs, type SimState } from './simulation/state';
@@ -1536,6 +1537,7 @@ function Shell() {
     applySimVisuals(simStateRef.current);
     setSimRunning(false);
     setSimMode(true);
+    setSymbolsDockOpen(true); // variables live in the I/O column now
     setLocked(true); // one switch disables every editing affordance
   }, [currentFile, locked, simMode, setLocked, applySimVisuals]);
 
@@ -2982,6 +2984,16 @@ function Shell() {
               onExportSymbols={(v, f) => void exportSymbolsCsv(v, f)}
               onClose={() => setSymbolsDockOpen(false)}
             />
+            {simMode && (
+              <SimInputsPanel
+                lang={lang}
+                tr={tr}
+                inputs={simInputs}
+                inputMeta={simInputMeta}
+                onSetInput={(n, v) => setSimInput(n, v)}
+                onPulse={(n, down) => setSimInput(n, down ? 1 : 0)}
+              />
+            )}
             <div
               className="dock-resize"
               role="separator"
@@ -3359,8 +3371,6 @@ function Shell() {
           lang={lang}
           tr={tr}
           state={simState}
-          inputs={simInputs}
-          inputMeta={simInputMeta}
           running={simRunning}
           speed={simSpeed}
           onStart={() => setSimRunning(true)}
@@ -3369,8 +3379,6 @@ function Shell() {
           onReset={() => simReset()}
           onExit={() => exitSimulation()}
           onSpeed={(s) => setSimSpeed(s)}
-          onSetInput={(n, v) => setSimInput(n, v)}
-          onPulse={(n, down) => setSimInput(n, down ? 1 : 0)}
         />
       )}
 
