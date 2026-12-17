@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { compileDiagram, createInitialState, runTicks, tick } from '../src/simulation/engine';
-import { evalCond, parseCondition } from '../src/simulation/conditions';
+import { collectInputs, evalCond, parseCondition } from '../src/simulation/conditions';
 import { TICK_SECONDS, type SimInputs } from '../src/simulation/state';
 import {
   andJoin,
@@ -75,6 +75,22 @@ describe('condition parser', () => {
   it('malformed text never fires, never throws', () => {
     expect(() => evalCond(parseCondition('(NOT PP1'), { PP1: 0 })).not.toThrow();
     expect(evalCond(parseCondition('(NOT PP1'), { PP1: 0 })).toBe(false);
+  });
+});
+
+describe('collectInputs (input panel auto-generation)', () => {
+  it('lists boolean inputs', () => {
+    const acc = collectInputs(parseCondition('I1 OR NO PP2'));
+    expect(acc.get('I1')).toBe(false);
+    expect(acc.get('PP2')).toBe(false);
+  });
+  it('marks inputs used in numeric comparisons', () => {
+    const acc = collectInputs(parseCondition('X1 > 50 AND PP3'));
+    expect(acc.get('X1')).toBe(true);
+    expect(acc.get('PP3')).toBe(false);
+  });
+  it('empty conditions contribute nothing', () => {
+    expect(collectInputs(null).size).toBe(0);
   });
 });
 

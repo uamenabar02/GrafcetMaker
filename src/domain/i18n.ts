@@ -204,6 +204,20 @@ const es = {
   newBranch: 'Nueva rama',
   errors: 'Errores',
   warnings: 'Advertencias',
+  simulate: 'Simular',
+  simStart: 'Iniciar',
+  simStop: 'Pausar',
+  simStep: 'Paso',
+  simReset: 'Reiniciar',
+  simExit: 'Salir',
+  simSpeed: 'Velocidad',
+  simInputs: 'Entradas',
+  simPulsador: 'Pulsador',
+  simNoInputs: 'Sin entradas detectadas',
+  simConflict: 'Conflicto de salida',
+  simActive: 'Etapas activas',
+  simMode: 'Modo simulación',
+  simHint: 'Espacio: paso · Enter: iniciar/pausar · Esc: salir',
 } as const;
 
 export type DictKey = keyof typeof es;
@@ -410,6 +424,20 @@ const en: Record<DictKey, string> = {
   newBranch: 'New branch',
   errors: 'Errors',
   warnings: 'Warnings',
+  simulate: 'Simulate',
+  simStart: 'Start',
+  simStop: 'Stop',
+  simStep: 'Step',
+  simReset: 'Reset',
+  simExit: 'Exit',
+  simSpeed: 'Speed',
+  simInputs: 'Inputs',
+  simPulsador: 'Pulsador',
+  simNoInputs: 'No inputs detected',
+  simConflict: 'Output conflict',
+  simActive: 'Active steps',
+  simMode: 'Simulation mode',
+  simHint: 'Space: step · Enter: start/stop · Esc: exit',
 };
 
 export const dict: Record<Lang, Record<DictKey, string>> = { es, en };

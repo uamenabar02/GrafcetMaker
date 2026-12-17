@@ -158,6 +158,30 @@ export function parseCondition(text: string): Cond | null {
   }
 }
 
+/** Collect the input names a condition references (WS2.6 input panel).
+ *  `numeric` is true when the name appears inside a numeric comparison. */
+export function collectInputs(c: Cond | null, acc = new Map<string, boolean>()): Map<string, boolean> {
+  if (!c) return acc;
+  switch (c.t) {
+    case 'ident':
+      if (!acc.has(c.name)) acc.set(c.name, false);
+      break;
+    case 'cmp':
+      acc.set(c.name, true);
+      break;
+    case 'not':
+      collectInputs(c.a, acc);
+      break;
+    case 'and':
+    case 'or':
+    case 'xor':
+      collectInputs(c.a, acc);
+      collectInputs(c.b, acc);
+      break;
+  }
+  return acc;
+}
+
 /** Evaluate an AST against input values. Missing inputs = 0. */
 export function evalCond(c: Cond | null, inputs: Record<string, number>): boolean {
   if (!c) return true;

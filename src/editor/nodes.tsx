@@ -327,7 +327,12 @@ export function StepNode(props: any) {
   const h = props.height || props.data?.size || 60;
   const patch = useResizePatch(props.id);
   return (
-    <div className={`gm-step step-${t}${sel(props)}`} style={{ width: w, height: h }}>
+    <div
+      className={`gm-step step-${t}${sel(props)}${props.data?.__simActive ? ' gm-sim-active' : ''}${
+        props.data?.__simConflict ? ' gm-sim-conflict' : ''
+      }`}
+      style={{ width: w, height: h }}
+    >
       <NodeResizer
         isVisible={props.selected}
         minWidth={36}
@@ -415,7 +420,12 @@ export function ActionNode(props: any) {
   );
   const dragRight = useWidthDrag(w || 220, applyW, 120, 1000);
   return (
-    <div className={`gm-action${sel(props)}`} style={{ width: w }}>
+    <div
+      className={`gm-action${sel(props)}${props.data?.__simActive ? ' gm-sim-on' : ''}${
+        props.data?.__simConflict ? ' gm-sim-conflict' : ''
+      }`}
+      style={{ width: w }}
+    >
       {/* Handles at box centre height (node.y+60), like grafcet.io geometry. */}
       <BiHandle id="left" position={Position.Left} style={{ top: 60 }} />
       <BiHandle id="right" position={Position.Right} style={{ top: 60 }} />

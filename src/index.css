@@ -283,6 +283,15 @@ button { font: inherit; color: inherit; }
 .react-flow__node.selected .gm-forced-box, .react-flow__node.selected .gm-box { outline: 2.5px solid var(--accent); outline-offset: 2px; }
 
 .gm-step { position: relative; background: var(--node-bg); border: 2.5px solid var(--ink); display: flex; align-items: center; justify-content: center; }
+/* ---------- simulation visuals (WS2.7) ---------- */
+.gm-step.gm-sim-active { background: #dbeafe; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.25); }
+.app[data-theme='dark'] .gm-step.gm-sim-active { background: #1e3a8a; border-color: #60a5fa; }
+.gm-action.gm-sim-on .gm-action-box { border-color: var(--green); box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.22); }
+.gm-action.gm-sim-on::after {
+  content: ''; position: absolute; right: 8px; top: 38px; width: 10px; height: 10px;
+  border-radius: 50%; background: var(--green); pointer-events: none;
+}
+.gm-sim-conflict { outline: 2.5px solid var(--danger); outline-offset: 2px; }
 .gm-step-inner-border { position: absolute; inset: 5px; border: 2px solid var(--ink); pointer-events: none; }
 .gm-vline { position: absolute; top: 6px; bottom: 6px; width: 2px; background: var(--ink); }
 .gm-hline { position: absolute; left: 6px; right: 6px; height: 2px; background: var(--ink); }
@@ -546,3 +555,31 @@ select.ne-input { appearance: auto; }
   .brand { font-size: 13px; padding: 6px 9px; }
   .title-input { min-width: 76px; }
 }
+
+/* ---------- simulation control bar (Phase 2) ---------- */
+.sim-bar {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  padding: 7px 12px; background: var(--panel-2); border-bottom: 1px solid var(--border);
+  font-size: 12.5px; color: var(--ink);
+}
+.sim-badge { font-weight: 700; color: var(--accent); }
+.sim-group { display: inline-flex; align-items: center; gap: 5px; }
+.sim-btn { padding: 5px 10px; font-size: 12px; }
+.sim-btn:disabled { opacity: 0.5; cursor: default; }
+.sim-speed { padding: 4px 8px; font-size: 11.5px; }
+.sim-speed.active, .sim-toggle.active { background: var(--ink); color: var(--panel); border-color: var(--ink); }
+.sim-exit { margin-left: 2px; }
+.sim-label { font-weight: 600; color: var(--muted); }
+.sim-stat { color: var(--muted); }
+.sim-conflict { color: var(--danger); font-weight: 700; }
+.sim-inputs { max-width: 62%; overflow-x: auto; }
+.sim-input { display: inline-flex; align-items: center; gap: 4px; }
+.sim-input-name { font-weight: 600; font-family: ui-monospace, SFMono-Regular, monospace; }
+.sim-pulse { padding: 3px 7px; font-size: 11px; }
+.sim-toggle { padding: 3px 8px; font-size: 11px; min-width: 30px; }
+.sim-input-num { gap: 3px; }
+.sim-input-num input {
+  width: 64px; padding: 3px 6px; border: 1px solid var(--border); border-radius: 6px;
+  background: var(--panel); color: var(--ink); font-size: 12px;
+}
+.sim-muted { color: var(--muted); }

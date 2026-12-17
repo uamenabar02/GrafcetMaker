@@ -60,6 +60,10 @@ import FindReplaceDialog from './editor/FindReplaceDialog';
 import { baseName, downloadBlob, exportExt, exportToBlob } from './export/exporters';
 import { SymbolsDialog, SymbolsPicker, type PickerField } from './editor/Symbols';
 import type { SymbolEntry, VersionEntry } from './domain/model';
+import SimulationPanel, { type SimInputMeta } from './simulation/SimulationPanel';
+import { compileDiagram, createInitialState, tick, type CompiledDiagram } from './simulation/engine';
+import { collectInputs } from './simulation/conditions';
+import { TICK_SECONDS, type SimInputs, type SimState } from './simulation/state';
 
 type AnyNode = any;
 type AnyEdge = Edge;
@@ -126,7 +130,8 @@ function fileFromRF(
   const file: GrafcetFile = {
     ...prev,
     nodes: nodes.filter((n) => n.id !== '__ghost__').map((n) => {
-      const { handleOffsets: _ho, ...data } = n.data || {};
+      // handleOffsets: React-Flow runtime only; __sim*: simulation runtime only — never saved.
+      const { handleOffsets: _ho, __simActive: _sa, __simConflict: _sc, ...data } = n.data || {};
       return {
       id: n.id,
       type: n.type,
@@ -254,6 +259,18 @@ function Shell() {
   const [trashEntries, setTrashEntries] = useState<TrashEntry[]>([]);
   const [insertChooser, setInsertChooser] = useState<{ edgeId: string; x: number; y: number } | null>(null);
   const [presetChooser, setPresetChooser] = useState<{ nodeId: string; preset: string; edgeId: string; x: number; y: number } | null>(null);
+  // ---- simulation (Phase 2) --------------------------------------------------
+  const [simMode, setSimMode] = useState(false);
+  const [simCompiled, setSimCompiled] = useState<CompiledDiagram | null>(null);
+  const [simState, setSimState] = useState<SimState | null>(null);
+  const [simInputs, setSimInputs] = useState<SimInputs>({});
+  const [simInputMeta, setSimInputMeta] = useState<SimInputMeta[]>([]);
+  const [simRunning, setSimRunning] = useState(false);
+  const [simSpeed, setSimSpeed] = useState(1);
+  const simLockPrev = useRef(false);
+  const simStateRef = useRef<SimState | null>(null);
+  const simInputsRef = useRef<SimInputs>({});
+  const simExitRef = useRef<() => void>(() => {});
   const [editorClosedId, setEditorClosedId] = useState<string | null>(null);
   const [mouseFlow, setMouseFlow] = useState<{ x: number; y: number } | null>(null);
   const mouseRafRef = useRef(0);
@@ -479,6 +496,7 @@ function Shell() {
   const openRecord = useCallback(
     (rec: DiagramRecord) => {
       readyRef.current = false;
+      simExitRef.current(); // a diagram switch always leaves simulation mode
       const { nodes: n, edges: e } = rfFromFile(rec.file);
       setNodes(n);
       setEdges(e);
@@ -608,6 +626,7 @@ function Shell() {
   useEffect(() => {
     if (!readyRef.current) return;
     if (conflictRef.current) return; // paused while the conflict banner is up
+    if (simMode) return; // simulation mutates node data (__sim*); never autosave mid-sim
     setSaveStatus((s) => (s === 'saving' ? s : 'unsaved'));
     window.clearTimeout(saveTimer.current);
     saveTimer.current = window.setTimeout(() => {
@@ -615,7 +634,7 @@ function Shell() {
     }, 800);
     return () => window.clearTimeout(saveTimer.current);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [nodes, edges, title, tagsText]);
+  }, [nodes, edges, title, tagsText, simMode]);
 
   useEffect(() => {
     localStorage.setItem('gm.lang', lang);
@@ -1465,6 +1484,103 @@ function Shell() {
     [pushHistory, setEdges, setNodes],
   );
 
+  // ---- simulation (Phase 2) ---------------------------------------------------
+  // Entering simulation locks the diagram through the existing `locked`
+  // mechanism (one effect already syncs lockedRef + window.__gmLocked), so
+  // preset bars, resize handles, dragging and connecting are all disabled
+  // with no extra wiring. Exiting restores the user's own lock choice.
+  const setSimInput = useCallback((name: string, value: number) => {
+    setSimInputs((prev) => {
+      const next = { ...prev, [name]: value };
+      simInputsRef.current = next;
+      return next;
+    });
+  }, []);
+
+  // Mirror the live sim state into node data so the renderers can paint
+  // active steps / on-actions / conflicts. Runtime fields (__sim*) are
+  // stripped from saves by fileFromRF and when leaving simulation.
+  const applySimVisuals = useCallback(
+    (s: SimState) => {
+      setNodes(
+        nodesRef.current.map((n) => {
+          const active = isStepType(n.type) && s.activeSteps.has(n.id);
+          const actionOn = isActionType(n.type) && !!s.actions.get(n.id)?.on;
+          const conflict = s.conflicts.includes(n.id);
+          return { ...n, data: { ...n.data, __simActive: active || actionOn, __simConflict: conflict } };
+        }),
+      );
+    },
+    [setNodes],
+  );
+
+  const enterSimulation = useCallback(() => {
+    if (lockedRef.current || simMode) return;
+    const compiled = compileDiagram(currentFile);
+    if (!compiled.steps.length) return; // nothing to simulate
+    simLockPrev.current = !!locked; // restore the user's choice on exit
+    const meta = new Map<string, boolean>();
+    for (const t of compiled.transitions) collectInputs(t.cond, meta);
+    for (const a of compiled.actions) collectInputs(a.cond, meta);
+    setSimCompiled(compiled);
+    setSimInputMeta(
+      [...meta.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([name, numeric]) => ({ name, numeric })),
+    );
+    setSimInputs({});
+    simInputsRef.current = {};
+    simStateRef.current = createInitialState(compiled);
+    setSimState(simStateRef.current);
+    applySimVisuals(simStateRef.current);
+    setSimRunning(false);
+    setSimMode(true);
+    setLocked(true); // one switch disables every editing affordance
+  }, [currentFile, locked, simMode, setLocked, applySimVisuals]);
+
+  const stripSimFields = useCallback(() => {
+    setNodes(
+      nodesRef.current.map((n) => {
+        if (!n.data || (!('__simActive' in n.data) && !('__simConflict' in n.data))) return n;
+        const { __simActive: _a, __simConflict: _c, ...data } = n.data;
+        return { ...n, data };
+      }),
+    );
+  }, [setNodes]);
+
+  const exitSimulation = useCallback(() => {
+    setSimMode(false);
+    setSimRunning(false);
+    setSimState(null);
+    simStateRef.current = null;
+    setSimCompiled(null);
+    setLocked(!!simLockPrev.current); // back to the user's own lock state
+    stripSimFields();
+  }, [setLocked, stripSimFields]);
+  simExitRef.current = exitSimulation;
+
+  const simTick = useCallback(() => {
+    if (!simCompiled || !simStateRef.current) return;
+    const next = tick(simStateRef.current, simCompiled, simInputsRef.current, TICK_SECONDS);
+    simStateRef.current = next;
+    setSimState(next);
+    applySimVisuals(next);
+  }, [simCompiled, applySimVisuals]);
+
+  const simReset = useCallback(() => {
+    if (!simCompiled) return;
+    const s = createInitialState(simCompiled);
+    simStateRef.current = s;
+    setSimState(s);
+    applySimVisuals(s);
+  }, [simCompiled, applySimVisuals]);
+
+  // Run loop: fixed ticks-per-second = simSpeed (dt stays TICK_SECONDS, so
+  // timers run in realistic seconds at 1×).
+  useEffect(() => {
+    if (!simMode || !simRunning || !simCompiled) return;
+    const iv = window.setInterval(() => simTick(), Math.max(30, 1000 / simSpeed));
+    return () => window.clearInterval(iv);
+  }, [simMode, simRunning, simSpeed, simCompiled, simTick]);
+
   // ---- clipboard ---------------------------------------------------------------
   const copySelected = useCallback(() => {
     const sel = nodesRef.current.filter((n) => n.selected || selectedIds.includes(n.id));
@@ -1513,6 +1629,12 @@ function Shell() {
       const el = e.target as HTMLElement;
       const typing = !!el && (/INPUT|TEXTAREA|SELECT/.test(el.tagName) || el.isContentEditable);
       if (e.key === 'Escape') {
+        if (simMode) {
+          // In simulation mode Esc leaves the simulator first, not the dialogs.
+          e.preventDefault();
+          exitSimulation();
+          return;
+        }
         setExportOpen(false);
         setLibraryOpen(false);
         setShortcutsOpen(false);
@@ -1533,6 +1655,19 @@ function Shell() {
         return;
       }
       if (typing) return;
+      if (simMode) {
+        // Simulation transport: Space = single step, Enter = start/stop.
+        if (e.key === ' ' || e.code === 'Space') {
+          e.preventDefault();
+          simTick();
+          return;
+        }
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          setSimRunning((v) => !v);
+          return;
+        }
+      }
       if (e.key === 'Delete' || e.key === 'Backspace') {
         e.preventDefault();
         if (lockedRef.current) return;
@@ -1581,7 +1716,7 @@ function Shell() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [addNode, copySelected, pasteClipboard, deleteEdge, deleteNode, pushHistory, redo, rf, saveNow, selectedEdgeId, setEdges, setNodes, undo]);
+  }, [addNode, copySelected, pasteClipboard, deleteEdge, deleteNode, exitSimulation, pushHistory, redo, rf, saveNow, selectedEdgeId, setEdges, setNodes, simMode, simTick, undo]);
 
   // ---- library actions -------------------------------------------------------------
   const refreshRecords = useCallback(async () => {
@@ -2311,6 +2446,15 @@ function Shell() {
         </button>
         <button type="button" className="btn" onClick={() => setSaveAsOpen(true)} title="Ctrl+Shift+S">
           💾+ <span className="btn-text">{tr('saveAs')}</span>
+        </button>
+        <button
+          type="button"
+          className="btn sim-enter-btn"
+          onClick={() => enterSimulation()}
+          disabled={simMode}
+          title={tr('simulate')}
+        >
+          ▶ <span className="btn-text">{tr('simulate')}</span>
         </button>
         <button type="button" className="btn primary" onClick={() => setExportOpen(true)}>
           ⭳ <span className="btn-text">{tr('export')}</span>
@@ -3152,6 +3296,26 @@ function Shell() {
           </div>
         );
       })()}
+
+      {simMode && simState && (
+        <SimulationPanel
+          lang={lang}
+          tr={tr}
+          state={simState}
+          inputs={simInputs}
+          inputMeta={simInputMeta}
+          running={simRunning}
+          speed={simSpeed}
+          onStart={() => setSimRunning(true)}
+          onStop={() => setSimRunning(false)}
+          onStep={() => simTick()}
+          onReset={() => simReset()}
+          onExit={() => exitSimulation()}
+          onSpeed={(s) => setSimSpeed(s)}
+          onSetInput={(n, v) => setSimInput(n, v)}
+          onPulse={(n, down) => setSimInput(n, down ? 1 : 0)}
+        />
+      )}
 
       <footer className="app-statusbar">
         <span>

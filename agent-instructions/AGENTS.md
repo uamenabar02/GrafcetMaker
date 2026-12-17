@@ -139,6 +139,7 @@ instance (never the user's real profile):
 - `node scripts\plc-ready-test.mjs` — PLC symbol consistency warnings, where-used counts, vendor CSV export.
 - `node scripts\xlsx-import-test.mjs` — Siemens TIA .xlsx IO-table import/export (set `GM_PLCTAGS_XLSX` to also verify a real tag export).
 - `node scripts\insert-edge-test.mjs` — mid-edge hover "+" insertion (pair insertion + downstream ripple + single undo).
+- `node scripts\simulation-test.mjs` — simulator live test (12 checks): enter/exit simulation, editing lock, input-panel auto-generation from conditions, stepping evolution, action highlighting.
 
 ## Machine guardrails (Bitdefender — global, always applies)
 
