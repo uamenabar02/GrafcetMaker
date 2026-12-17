@@ -243,6 +243,9 @@ function Shell() {
   const [openTabIds, setOpenTabIds] = useState<string[]>([]);
   const [symbols, setSymbols] = useState<SymbolEntry[]>([]);
   const [symbolsOpen, setSymbolsOpen] = useState(false);
+  const [symbolsDockOpen, setSymbolsDockOpen] = useState(false);
+  const [symbolsDockW, setSymbolsDockW] = useState(320);
+  const dockDragW = useRef(0);
   const [pickerNodeId, setPickerNodeId] = useState<string | null>(null);
   const [connSignal, setConnSignal] = useState(0);
   const [historyState, setHistoryState] = useState<{ rec: DiagramRecord; entries: VersionEntry[] } | null>(null);
@@ -1581,6 +1584,21 @@ function Shell() {
     return () => window.clearInterval(iv);
   }, [simMode, simRunning, simSpeed, simCompiled, simTick]);
 
+  // Shared by the I/O modal and the left dock: update state + save to disk.
+  const persistSymbols = useCallback(
+    (list: SymbolEntry[]) => {
+      setSymbols(list);
+      const rec = records.find((r) => r.id === currentId);
+      if (!rec) return;
+      const file = { ...currentFile, meta: { ...(currentFile.meta || {}), symbols: list } };
+      void repoRef.current
+        .save({ ...rec, file })
+        .then((saved) => upsertRecord(saved))
+        .catch(() => {});
+    },
+    [currentFile, currentId, records, upsertRecord],
+  );
+
   // ---- clipboard ---------------------------------------------------------------
   const copySelected = useCallback(() => {
     const sel = nodesRef.current.filter((n) => n.selected || selectedIds.includes(n.id));
@@ -2461,6 +2479,16 @@ function Shell() {
         </button>
         <button
           type="button"
+          className="icon-btn io-dock-btn"
+          title={`${tr('symbols')} (Ctrl+Space)`}
+          aria-pressed={symbolsDockOpen}
+          style={symbolsDockOpen ? { borderColor: 'var(--accent)', color: 'var(--accent)' } : undefined}
+          onClick={() => setSymbolsDockOpen((v) => !v)}
+        >
+          I/O
+        </button>
+        <button
+          type="button"
           className="icon-btn"
           title={tr('language')}
           onClick={() => setLang(lang === 'es' ? 'en' : 'es')}
@@ -2937,6 +2965,44 @@ function Shell() {
 
         {nodes.length <= 2 && <div className="empty-hint">{tr('emptyHint')}</div>}
 
+        {symbolsDockOpen && (
+          <aside
+            className="symbols-dock"
+            style={{ width: symbolsDockW }}
+            onPointerDown={(e) => e.stopPropagation()}
+          >
+            <SymbolsDialog
+              docked
+              symbols={symbols}
+              diagramTitle={title}
+              lang={lang}
+              tr={tr}
+              onChange={persistSymbols}
+              usageCounts={symbolUsage}
+              onExportSymbols={(v, f) => void exportSymbolsCsv(v, f)}
+              onClose={() => setSymbolsDockOpen(false)}
+            />
+            <div
+              className="dock-resize"
+              role="separator"
+              aria-label={tr('width')}
+              onPointerDown={(e) => {
+                e.preventDefault();
+                const startX = e.clientX;
+                dockDragW.current = symbolsDockW;
+                const move = (ev: PointerEvent) =>
+                  setSymbolsDockW(Math.max(240, Math.min(640, dockDragW.current + (ev.clientX - startX))));
+                const up = () => {
+                  window.removeEventListener('pointermove', move);
+                  window.removeEventListener('pointerup', up);
+                };
+                window.addEventListener('pointermove', move);
+                window.addEventListener('pointerup', up);
+              }}
+            />
+          </aside>
+        )}
+
         <button
           type="button"
           className="palette-toggle"
@@ -3083,16 +3149,7 @@ function Shell() {
           diagramTitle={title}
           lang={lang}
           tr={tr}
-          onChange={(list) => {
-            setSymbols(list);
-            const rec = records.find((r) => r.id === currentId);
-            if (!rec) return;
-            const file = { ...currentFile, meta: { ...(currentFile.meta || {}), symbols: list } };
-            void repoRef.current
-              .save({ ...rec, file })
-              .then((saved) => upsertRecord(saved))
-              .catch(() => {});
-          }}
+          onChange={persistSymbols}
           usageCounts={symbolUsage}
           onExportSymbols={(v, f) => void exportSymbolsCsv(v, f)}
           onClose={() => setSymbolsOpen(false)}

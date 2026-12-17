@@ -27,9 +27,11 @@ interface TableProps {
   onClose: () => void;
   onExportSymbols?: (vendor: PlcVendor, fmt: PlcFormat) => void;
   usageCounts?: Record<string, number>;
+  /** Docked mode: render the table inline (left column) instead of a modal. */
+  docked?: boolean;
 }
 
-export function SymbolsDialog({ symbols, diagramTitle, lang, tr, onChange, onClose, onExportSymbols, usageCounts }: TableProps) {
+export function SymbolsDialog({ symbols, diagramTitle, lang, tr, onChange, onClose, onExportSymbols, usageCounts, docked }: TableProps) {
   const [list, setList] = useState<SymbolEntry[]>(symbols);
   const [importMsg, setImportMsg] = useState('');
   const [vendor, setVendor] = useState<PlcVendor>('siemens');
@@ -50,10 +52,8 @@ export function SymbolsDialog({ symbols, diagramTitle, lang, tr, onChange, onClo
     width: '100%', padding: '7px 9px', borderRadius: 8, border: '1px solid var(--border)',
     background: 'var(--panel)', color: 'var(--ink)', fontSize: 13.5, minWidth: 0,
   };
-  return (
-    <div className="dialog-backdrop" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="dialog" style={{ width: 'min(860px, 100%)' }}>
-        <div className="dialog-head">
+  const head = (
+    <div className="dialog-head">
           <h2>
             <span style={{ fontWeight: 800 }}>I/O</span> {tr('symbols')}
             {diagramTitle ? <span className="muted" style={{ fontSize: 13, fontWeight: 400 }}> — {diagramTitle}</span> : null}
@@ -135,7 +135,9 @@ export function SymbolsDialog({ symbols, diagramTitle, lang, tr, onChange, onClo
             ✕
           </button>
         </div>
-        <div style={{ padding: '12px 18px 20px', overflowY: 'auto' }}>
+  );
+  const body = (
+    <div style={{ padding: '12px 18px 20px', overflowY: 'auto' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse' }}>
             <thead>
               <tr>
@@ -192,7 +194,11 @@ export function SymbolsDialog({ symbols, diagramTitle, lang, tr, onChange, onClo
             <p style={{ fontSize: 12.5, marginTop: 4, color: 'var(--green)', fontWeight: 600 }}>✓ {importMsg}</p>
           )}
         </div>
-      </div>
+  );
+  if (docked) return <div className="symbols-dock-body">{head}{body}</div>;
+  return (
+    <div className="dialog-backdrop" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="dialog" style={{ width: 'min(860px, 100%)' }}>{head}{body}</div>
     </div>
   );
 }

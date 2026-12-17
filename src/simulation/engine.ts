@@ -78,8 +78,12 @@ export interface CompiledDiagram {
 const LOOP_MARKERS = new Set(['loopNode', 'startLoop', 'endLoop']);
 const isPassThrough = (t: string) => isDivergenceType(t) || LOOP_MARKERS.has(t);
 
+// Real receptivity text lives in `comment`; `label` holds the transition
+// number ("20", "30"). Fall back to label only when there is no comment, so
+// grafcet.io imports and the editor's own files both evaluate correctly.
 function condOf(t: { data?: Record<string, any> } | undefined): Cond | null {
-  return parseCondition(String(t?.data?.label ?? ''));
+  const comment = String(t?.data?.comment ?? '').trim();
+  return parseCondition(comment || String(t?.data?.label ?? ''));
 }
 
 export function compileDiagram(file: GrafcetFile): CompiledDiagram {

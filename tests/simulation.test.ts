@@ -6,6 +6,7 @@ import {
   andJoin,
   andSplit,
   comparison,
+  commentCondition,
   conditional,
   conflict,
   continuousAction,
@@ -80,6 +81,38 @@ describe('condition parser', () => {
   });
 });
 
+describe('natural-language receptivities (comment-first, descriptive words neutral)', () => {
+  it('reads the receptivity from comment, label number as fallback', () => {
+    const c = compileDiagram(commentCondition);
+    const t = c.transitions.find((t) => t.id === 't1')!;
+    expect(evalCond(t.cond, { PD1: 0 })).toBe(true); // "NO PD1" with PD1 absent
+    expect(evalCond(t.cond, { PD1: 1 })).toBe(false);
+  });
+  it('"C1 AND C3 AT HOME" evaluates as C1 AND C3', () => {
+    expect(evalCond(parseCondition('C1 AND C3 AT HOME'), { C1: 1, C3: 1 })).toBe(true);
+    expect(evalCond(parseCondition('C1 AND C3 AT HOME'), { C1: 1 })).toBe(false); // C3 = 0
+  });
+  it('full grafcet.io-style receptivity reduces to its tag identifiers', () => {
+    const cond = '(C2 - VERTICAL IS UP) AND (C3 - GIRATORIO IS AT WORK) AND (C1 - HORIZONTAL IS AT PLACE)';
+    expect(evalCond(parseCondition(cond), { C1: 1, C2: 1, C3: 1 })).toBe(true);
+    expect(evalCond(parseCondition(cond), { C1: 1, C2: 1 })).toBe(false); // C3 missing = 0
+  });
+  it('a purely descriptive receptivity is neutral (never blocks)', () => {
+    expect(evalCond(parseCondition('AT HOME'), {})).toBe(true);
+  });
+  it('comparisons on unknown tags stay false (numeric gates need the input)', () => {
+    expect(evalCond(parseCondition('X9 > 50'), {})).toBe(false);
+  });
+  it('collectInputs lists only tag-like identifiers', () => {
+    const acc = collectInputs(parseCondition('C1 AND C3 AT HOME'));
+    expect([...acc.keys()].sort()).toEqual(['C1', 'C3']);
+  });
+  it('the comment-condition diagram evolves on PD1', () => {
+    expect(activeOf(run(commentCondition, IN({ PD1: 0 }), 1))).toEqual(['s1']);
+    expect(activeOf(run(commentCondition, IN({ PD1: 1 }), 1))).toEqual(['s0']);
+  });
+});
+
 describe('collectInputs (input panel auto-generation)', () => {
   it('lists boolean inputs', () => {
     const acc = collectInputs(parseCondition('I1 OR NO PP2'));
@@ -148,11 +181,11 @@ describe('evolution — divergences', () => {
     expect(activeOf(run(andSplit, IN({}), 1))).toEqual(['sa', 'sb']);
   });
   it('OR split picks the receptive branch', () => {
-    expect(activeOf(run(orSplit, IN({ IA: 1, IB: 0 }), 1))).toEqual(['sa']);
-    expect(activeOf(run(orSplit, IN({ IA: 0, IB: 1 }), 1))).toEqual(['sb']);
+    expect(activeOf(run(orSplit, IN({ I1: 1, I2: 0 }), 1))).toEqual(['sa']);
+    expect(activeOf(run(orSplit, IN({ I1: 0, I2: 1 }), 1))).toEqual(['sb']);
   });
   it('OR split waits when no branch is receptive', () => {
-    expect(activeOf(run(orSplit, IN({ IA: 0, IB: 0 }), 1))).toEqual([]);
+    expect(activeOf(run(orSplit, IN({ I1: 0, I2: 0 }), 1))).toEqual([]);
   });
   it('OR split without branch transitions takes the first (leftmost) branch', () => {
     expect(activeOf(run(orSplitPlain, IN({}), 1))).toEqual(['sa']);
@@ -177,19 +210,19 @@ describe('evolution — OR by multiple outgoing transitions (implicit OR diverge
 describe('evolution — joins', () => {
   it('OR join releases on the first arriving branch', () => {
     const c = compileDiagram(orJoin);
-    const s1 = runTicks(c, IN({ IA: 1, IB: 0 }), 1); // split opens
+    const s1 = runTicks(c, IN({ I1: 1, I2: 0 }), 1); // split opens
     expect(activeOf(s1)).toEqual(['sa', 'sb']);
-    const s2 = tick(s1, c, IN({ IA: 1, IB: 0 }), TICK_SECONDS);
+    const s2 = tick(s1, c, IN({ I1: 1, I2: 0 }), TICK_SECONDS);
     expect(activeOf(s2)).toContain('s2');
   });
   it('AND join waits for every branch', () => {
     const c = compileDiagram(andJoin);
-    let s = runTicks(c, IN({ IA: 1, IB: 0 }), 1); // split opens
+    let s = runTicks(c, IN({ I1: 1, I2: 0 }), 1); // split opens
     expect(activeOf(s)).toEqual(['sa', 'sb']);
-    s = tick(s, c, IN({ IA: 1, IB: 0 }), TICK_SECONDS); // branch A arrives only
+    s = tick(s, c, IN({ I1: 1, I2: 0 }), TICK_SECONDS); // branch A arrives only
     expect(activeOf(s)).toEqual(['sb']);
     expect(activeOf(s)).not.toContain('s2');
-    s = tick(s, c, IN({ IA: 1, IB: 1 }), TICK_SECONDS); // branch B arrives
+    s = tick(s, c, IN({ I1: 1, I2: 1 }), TICK_SECONDS); // branch B arrives
     expect(activeOf(s)).toEqual(['s2']);
   });
 });

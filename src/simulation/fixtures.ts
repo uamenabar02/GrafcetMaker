@@ -96,10 +96,10 @@ export const orSplit = file(
     node('t1', 'transition', 400, 160, { label: '' }),
     node('d1', 'orSplit', 400, 220, { width: 260 }),
     node('sa', 'step', 350, 280, { label: '10' }),
-    node('ta', 'transition', 350, 340, { label: 'IA' }),
+    node('ta', 'transition', 350, 340, { label: 'I1' }),
     node('sa2', 'step', 350, 400, { label: '11' }),
     node('sb', 'step', 450, 280, { label: '20' }),
-    node('tb', 'transition', 450, 340, { label: 'IB' }),
+    node('tb', 'transition', 450, 340, { label: 'I2' }),
     node('sb2', 'step', 450, 400, { label: '21' }),
   ],
   [
@@ -157,9 +157,9 @@ const joinDiagram = (joinType: 'orJoin' | 'andJoin'): GrafcetFile =>
       node('t1', 'transition', 400, 160, { label: '' }),
       node('d1', 'andSplit', 400, 220, { width: 260 }),
       node('sa', 'step', 350, 280, { label: '10' }),
-      node('ta', 'transition', 350, 340, { label: 'IA' }),
+      node('ta', 'transition', 350, 340, { label: 'I1' }),
       node('sb', 'step', 450, 280, { label: '20' }),
-      node('tb', 'transition', 450, 340, { label: 'IB' }),
+      node('tb', 'transition', 450, 340, { label: 'I2' }),
       node('j1', joinType, 400, 400, { width: 260 }),
       node('s2', 'step', 400, 460, { label: '30' }),
     ],
@@ -256,6 +256,17 @@ export const orBothUnconditional = file(
     seq('e4', 't21', 's31'),
   ],
 );
+// 18. Real-file shape (AGILE TECH V2): receptivity lives in `comment`, the
+//     transition number in `label`.
+export const commentCondition = file(
+  [
+    node('s0', 'initialStep', 400, 100, { label: '0' }),
+    node('t1', 'transition', 400, 160, { label: '20', comment: 'NO PD1' }),
+    node('s1', 'step', 400, 220, { label: '30' }),
+  ],
+  [seq('e1', 's0', 't1'), seq('e2', 't1', 's1')],
+);
+
 // 15. Conflict: two active steps drive the same output through different actions.
 export const conflict = file(
   [

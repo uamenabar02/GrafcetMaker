@@ -27,6 +27,11 @@ export type Cond =
 
 const KEYWORDS = new Set(['AND', 'OR', 'XOR', 'NOT', 'NO', 'YES', 'TRUE', 'FALSE', 'VRAI', 'FAUX']);
 
+/** True when an identifier looks like a PLC tag / input (C1, PD1, X1, B2_1) —
+ *  it gates the evolution. Pure words (AT, HOME, UP, MOVE…) are descriptive
+ *  text inside a natural-language receptivity, not inputs: they are neutral. */
+export const isTagIdent = (name: string) => /[0-9_]/.test(name);
+
 type Tok =
   | { k: 'ident'; s: string }
   | { k: 'num'; v: number }
@@ -85,9 +90,28 @@ class Parser {
 
   private parseAnd(): Cond {
     let a = this.parseNot();
-    while (this.peek()?.k === 'ident' && (this.peek() as any).s === 'AND') {
-      this.next();
-      a = { t: 'and', a, b: this.parseNot() };
+    for (;;) {
+      const p = this.peek();
+      // explicit AND
+      if (p?.k === 'ident' && p.s === 'AND') {
+        this.next();
+        a = { t: 'and', a, b: this.parseNot() };
+        continue;
+      }
+      // implicit AND by juxtaposition: "C2 VERTICAL IS UP", "C1 C3 AT HOME".
+      // An operand starts on ident / number / '(' — everything except the
+      // non-operand keywords (OR/XOR/YES/TRUE/…). NOT/NO count as operands
+      // (negated factors), so "C1 NO PP2" reads as C1 AND NOT PP2.
+      const operand =
+        p != null &&
+        (p.k === 'num' ||
+          p.k === '(' ||
+          (p.k === 'ident' && (!KEYWORDS.has(p.s) || p.s === 'NOT' || p.s === 'NO')));
+      if (operand) {
+        a = { t: 'and', a, b: this.parseNot() };
+        continue;
+      }
+      break;
     }
     return a;
   }
@@ -159,12 +183,14 @@ export function parseCondition(text: string): Cond | null {
 }
 
 /** Collect the input names a condition references (WS2.6 input panel).
+ *  Only tag-like identifiers (C1, PD1…) are listed — descriptive words of a
+ *  natural-language receptivity are not driveable inputs.
  *  `numeric` is true when the name appears inside a numeric comparison. */
 export function collectInputs(c: Cond | null, acc = new Map<string, boolean>()): Map<string, boolean> {
   if (!c) return acc;
   switch (c.t) {
     case 'ident':
-      if (!acc.has(c.name)) acc.set(c.name, false);
+      if (isTagIdent(c.name) && !acc.has(c.name)) acc.set(c.name, false);
       break;
     case 'cmp':
       acc.set(c.name, true);
@@ -182,13 +208,17 @@ export function collectInputs(c: Cond | null, acc = new Map<string, boolean>()):
   return acc;
 }
 
-/** Evaluate an AST against input values. Missing inputs = 0. */
+/** Evaluate an AST against input values.
+ *  Tag-like identifiers (C1, PD1, X1) read their input value (missing = 0).
+ *  Pure descriptive words (AT, HOME, UP…) are neutral — true — so a
+ *  natural-language receptivity like "C1 AND C3 AT HOME" evaluates as C1 AND C3. */
 export function evalCond(c: Cond | null, inputs: Record<string, number>): boolean {
   if (!c) return true;
   switch (c.t) {
     case 'lit':
       return c.v;
     case 'ident': {
+      if (!isTagIdent(c.name)) return true; // descriptive word — neutral
       const v = inputs[c.name.toUpperCase()];
       return (typeof v === 'number' ? v : 0) !== 0;
     }

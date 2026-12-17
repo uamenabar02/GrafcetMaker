@@ -142,7 +142,8 @@ async function click(cdp, selector) {
 const base = mkdtempSync(join(tmpdir(), 'grafcetmaker-sim-'));
 console.log(`Simulation workspace: ${base}`);
 
-// Fixture: S0 --(I1)--> S1 --()--> S2, continuous action OUT1 on S1.
+// Fixture: S0 --(comment "PP1")--> S1 --(label "20")--> S2, continuous action
+// OUT1 on S1. Mirrors real files: receptivity in comment, number in label.
 const fixture = {
   version: '1.0',
   createdWith: 'grafcetmaker-sim-test',
@@ -151,9 +152,9 @@ const fixture = {
   meta: { title: 'SIM TEST', tags: [] },
   nodes: [
     { id: 's0', type: 'initialStep', position: { x: 400, y: 100 }, data: { label: '0' }, width: 60, height: 60 },
-    { id: 't1', type: 'transition', position: { x: 400, y: 160 }, data: { label: 'I1' }, width: 84, height: 90 },
+    { id: 't1', type: 'transition', position: { x: 400, y: 160 }, data: { label: '10', comment: 'PP1' }, width: 84, height: 90 },
     { id: 's1', type: 'step', position: { x: 400, y: 220 }, data: { label: '10' }, width: 60, height: 60 },
-    { id: 't2', type: 'transition', position: { x: 400, y: 280 }, data: { label: '' }, width: 84, height: 90 },
+    { id: 't2', type: 'transition', position: { x: 400, y: 280 }, data: { label: '20' }, width: 84, height: 90 },
     { id: 's2', type: 'step', position: { x: 400, y: 340 }, data: { label: '20' }, width: 60, height: 60 },
     { id: 'a0', type: 'action', position: { x: 620, y: 220 }, data: { label: 'OUT1', actionType: 'continuous' }, width: 220, height: 92 },
   ],
@@ -189,21 +190,21 @@ try {
   const editingLocked = await app.evaluate(`!!(window.__gmLocked)`);
   check('editing disabled during simulation', editingLocked);
 
-  // 2) input panel auto-generated from the I1 condition
+  // 2) input panel auto-generated from the comment receptivity (PP1)
   const inputVisible = await app.evaluate(
-    `!!document.querySelector('.sim-toggle[title="I1"]')`,
+    `!!document.querySelector('.sim-toggle[title="PP1"]')`,
   );
-  check('input panel auto-generates I1 control', inputVisible);
+  check('input panel auto-generates PP1 control from the comment', inputVisible);
 
-  // 3) set I1=1 and step: transition fires, step 10 becomes active
-  await click(app, '.sim-toggle[title="I1"]');
+  // 3) set PP1=1 and step: transition fires, step 10 becomes active
+  await click(app, '.sim-toggle[title="PP1"]');
   await sleep(200);
-  const inputVal = await app.evaluate(`document.querySelector('.sim-toggle[title="I1"]')?.textContent || ''`);
-  check('I1 toggle switches to 1', inputVal.trim() === '1', `value=${inputVal}`);
+  const inputVal = await app.evaluate(`document.querySelector('.sim-toggle[title="PP1"]')?.textContent || ''`);
+  check('PP1 toggle switches to 1', inputVal.trim() === '1', `value=${inputVal}`);
   await click(app, '.sim-bar .sim-btn:nth-of-type(2)'); // Step (Start is 1st)
   await sleep(400);
   const active2 = await app.evaluate(`document.querySelector('.gm-sim-active .gm-node-text')?.textContent?.trim() || ''`);
-  check('with I1=1 the sequence advances to step 10', active2 === '10', `active="${active2}"`);
+  check('with PP1=1 the sequence advances to step 10', active2 === '10', `active="${active2}"`);
   const actionOn = await app.evaluate(`!!document.querySelector('.gm-action.gm-sim-on')`);
   check('continuous action on step 10 lights up', actionOn);
 
@@ -222,6 +223,20 @@ try {
   check('exit clears the active highlight', activeGone);
   const stillUnlocked = await app.evaluate(`!(window.__gmLocked)`);
   check('lock restored after exit', stillUnlocked);
+
+  // 6) I/O dock: header toggle opens the left column, close hides it
+  await click(app, '.io-dock-btn');
+  await sleep(400);
+  const dockVisible = await app.evaluate(`!!document.querySelector('.symbols-dock')`);
+  check('I/O dock opens from the header', dockVisible);
+  const dockHasTable = await app.evaluate(
+    `!!document.querySelector('.symbols-dock table') && !!document.querySelector('.symbols-dock .btn.small')`,
+  );
+  check('I/O dock shows the symbol table + add control', dockHasTable);
+  await click(app, '.symbols-dock .icon-btn'); // ✕ closes the dock
+  await sleep(300);
+  const dockGone = await app.evaluate(`!document.querySelector('.symbols-dock')`);
+  check('I/O dock closes', dockGone);
 } catch (e) {
   check('live simulation run completed', false, String(e?.message || e));
 } finally {
