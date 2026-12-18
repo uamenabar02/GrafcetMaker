@@ -1,8 +1,7 @@
-// Live CDP test (unpackaged Electron): structured Action rows drive live values.
-// Seeds a diagram matching the reported case: step 10 owns a continuous action
-// with Actions rows PP1 = 1 and B1 = 1. While step 10 is active the Live value
-// cells must show 1; manual edits must still work and persist while the action
-// output is unchanged.
+// Live CDP test (unpackaged Electron): structured Action rows drive live values
+// according to the action type. Seeds step 10 owning a continuous action
+// (PP1=1, B1=1) and a pulse action (P1=1): on activation all show 1; next tick
+// the pulse clears while continuous stays 1; manual edits still override.
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -42,6 +41,7 @@ writeFileSync(
         symbols: [
           { name: 'PP1', description: 'Start', address: '%I0.0', kind: 'input', dataType: 'Bool' },
           { name: 'B1', description: 'Presence', address: '%I0.1', kind: 'input', dataType: 'Bool' },
+          { name: 'P1', description: 'Pulse output', address: '%Q0.0', kind: 'output', dataType: 'Bool' },
         ],
       },
       nodes: [
@@ -65,6 +65,18 @@ writeFileSync(
           width: 220,
           height: 92,
         },
+        {
+          id: 'a2',
+          type: 'action',
+          position: { x: 620, y: 430 },
+          data: {
+            label: 'PULSE OUT',
+            actionType: 'pulse',
+            actions: [{ symbol: 'P1', state: '1' }],
+          },
+          width: 220,
+          height: 92,
+        },
       ],
       edges: [
         { id: 'e1', source: 's0', sourceHandle: 'bottom', target: 't0', targetHandle: 'top', type: 'grafcet' },
@@ -72,6 +84,7 @@ writeFileSync(
         { id: 'e3', source: 's1', sourceHandle: 'bottom', target: 't1', targetHandle: 'top', type: 'grafcet' },
         { id: 'e4', source: 't1', sourceHandle: 'bottom', target: 's2', targetHandle: 'top', type: 'grafcet' },
         { id: 'e5', source: 's1', sourceHandle: 'right', target: 'a1', targetHandle: 'left', type: 'grafcet' },
+        { id: 'e6', source: 's1', sourceHandle: 'right', target: 'a2', targetHandle: 'left', type: 'grafcet' },
       ],
     },
     null,
@@ -184,15 +197,16 @@ try {
   const controls = await cdp.evaluate(`(() => ({
     pp1: !!document.querySelector('.symbols-dock .sim-live-cell .sim-toggle[title="PP1"]'),
     b1: !!document.querySelector('.symbols-dock .sim-live-cell .sim-toggle[title="B1"]'),
+    p1: !!document.querySelector('.symbols-dock .sim-live-cell .sim-toggle[title="P1"]'),
   }))()`);
-  check('action-row symbols get live controls', controls.pp1 && controls.b1, JSON.stringify(controls));
+  check('action-row symbols get live controls', controls.pp1 && controls.b1 && controls.p1, JSON.stringify(controls));
   check(
     'live values start at 0 before the action activates',
-    (await liveText('PP1')) === '0' && (await liveText('B1')) === '0',
-    `PP1=${await liveText('PP1')} B1=${await liveText('B1')}`,
+    (await liveText('PP1')) === '0' && (await liveText('B1')) === '0' && (await liveText('P1')) === '0',
+    `PP1=${await liveText('PP1')} B1=${await liveText('B1')} P1=${await liveText('P1')}`,
   );
 
-  // Step into step 10: continuous action on → live values become 1.
+  // Step into step 10: continuous action PP1/B1 = 1; pulse action P1 = 1.
   await click(cdp, '.sim-bar .sim-btn:nth-of-type(2)');
   await sleep(450);
   const active = await cdp.evaluate(
@@ -200,11 +214,12 @@ try {
   );
   const pp1Driven = await liveText('PP1');
   const b1Driven = await liveText('B1');
+  const p1Driven = await liveText('P1');
   check('step 10 is active', active === '10', active);
   check(
-    'active action writes PP1=1 and B1=1 to the live values',
-    pp1Driven === '1' && b1Driven === '1',
-    `PP1=${pp1Driven} B1=${b1Driven}`,
+    'active continuous action writes PP1=1, B1=1 and pulse writes P1=1',
+    pp1Driven === '1' && b1Driven === '1' && p1Driven === '1',
+    `PP1=${pp1Driven} B1=${b1Driven} P1=${p1Driven}`,
   );
 
   // Manual edit while the action is active must still work.
@@ -212,21 +227,38 @@ try {
   await sleep(250);
   const pp1Manual = await liveText('PP1');
   const b1Still = await liveText('B1');
-  check('manual edit overrides the live value (PP1 1→0)', pp1Manual === '0' && b1Still === '1', `PP1=${pp1Manual} B1=${b1Still}`);
+  const p1PreTick = await liveText('P1');
+  check(
+    'manual edit overrides the live value (PP1 1→0)',
+    pp1Manual === '0' && b1Still === '1' && p1PreTick === '1',
+    `PP1=${pp1Manual} B1=${b1Still} P1=${p1PreTick}`,
+  );
 
-  // Next step with unchanged action output keeps the manual override.
+  // Next tick: manual override persists; pulse drops to 0; continuous stays 1.
   await click(cdp, '.sim-bar .sim-btn:nth-of-type(2)');
   await sleep(350);
   const pp1AfterTick = await liveText('PP1');
-  check('manual override persists while the action output is unchanged', pp1AfterTick === '0', `PP1=${pp1AfterTick}`);
+  const b1AfterTick = await liveText('B1');
+  const p1AfterTick = await liveText('P1');
+  check(
+    'manual override persists while the continuous action output is unchanged',
+    pp1AfterTick === '0' && b1AfterTick === '1',
+    `PP1=${pp1AfterTick} B1=${b1AfterTick}`,
+  );
+  check('pulse live value clears on the next tick', p1AfterTick === '0', `P1=${p1AfterTick}`);
 
-  // Reset and step again: the action re-drives PP1 to 1.
+  // Reset and step again: actions re-drive PP1=1 (continuous) and P1=1 (pulse).
   await click(cdp, '.sim-bar .sim-btn:nth-of-type(3)');
   await sleep(300);
   await click(cdp, '.sim-bar .sim-btn:nth-of-type(2)');
   await sleep(400);
   const pp1ResetDriven = await liveText('PP1');
-  check('re-activated action writes PP1=1 again', pp1ResetDriven === '1', `PP1=${pp1ResetDriven}`);
+  const p1ResetDriven = await liveText('P1');
+  check(
+    're-activated actions write PP1=1 and P1=1 again',
+    pp1ResetDriven === '1' && p1ResetDriven === '1',
+    `PP1=${pp1ResetDriven} P1=${p1ResetDriven}`,
+  );
 
   await click(cdp, '.sim-bar .sim-exit');
   await sleep(350);

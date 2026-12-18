@@ -138,7 +138,7 @@ instance (never the user's real profile):
 - `node scripts\continuations-test.mjs` — grafcet.io-style hover preset continuations (per-type creation + rendered edges).
 - `node scripts\plc-ready-test.mjs` — PLC symbol consistency warnings, symbol address table (no usage-count badges), vendor CSV export.
 - `node scripts\structured-test.mjs` — structured Symbol/State sections for transitions & actions (collapse, row editing, generated text/save, simulator evaluation, save indicator vs I/O dock).
-- `node scripts\action-live-test.mjs` — structured Action rows drive live symbol values in simulation while manual edits still override.
+- `node scripts\action-live-test.mjs` — structured Action rows drive live symbol values in simulation according to the action type (continuous, pulse) while manual edits still override.
 - `node scripts\xlsx-import-test.mjs` — Siemens TIA .xlsx IO-table import/export (set `GM_PLCTAGS_XLSX` to also verify a real tag export).
 - `node scripts\insert-edge-test.mjs` — mid-edge hover "+" insertion (pair insertion + downstream ripple + single undo).
 - `node scripts\simulation-test.mjs` — simulator live test: enter/exit simulation, editing lock, input-table live controls, action-driven live values + manual override, stepping evolution, action highlighting.

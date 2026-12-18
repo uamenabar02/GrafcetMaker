@@ -31,6 +31,14 @@ const edge = (id: string, source: string, target: string) => ({
   targetHandle: 'top',
   type: 'grafcet',
 });
+const actionEdge = (id: string, source: string, target: string) => ({
+  id,
+  source,
+  target,
+  sourceHandle: 'right',
+  targetHandle: 'left',
+  type: 'grafcet',
+});
 
 /** s0 --(uncond)--> s1 (action PP1=1, B1=1; outgoing transition after PP1) --> s2 */
 const actionFile = {
@@ -63,16 +71,97 @@ const actionFile = {
     edge('e1', 't0', 's1'),
     edge('e2', 's1', 't1'),
     edge('e3', 't1', 's2'),
-    {
-      id: 'e4',
-      source: 's1',
-      target: 'a1',
-      sourceHandle: 'right',
-      targetHandle: 'left',
-      type: 'grafcet',
-    },
+    actionEdge('e4', 's1', 'a1'),
   ],
 };
+
+/** s0 --(uncond)--> s1 [action] --(B1)--> s2. Leaving s1 requires B1=1. */
+const actionDiagram = (
+  actionType: string,
+  extra: Record<string, any> = {},
+  row: { symbol: string; state: string } = { symbol: 'PP1', state: '1' },
+) => ({
+  version: '1.0',
+  meta: { title: `ACTION ${actionType.toUpperCase()}`, tags: [] },
+  nodes: [
+    step('s0', '0', 100, 'initialStep'),
+    transition('t0', 180),
+    step('s1', '10', 280),
+    transition('t1', 380, 'B1'),
+    step('s2', '20', 480),
+    {
+      id: 'a0',
+      type: 'action',
+      position: { x: 620, y: 280 },
+      data: { label: `DO ${actionType}`, actionType, actions: [row], ...extra },
+      width: 220,
+      height: 92,
+    },
+  ],
+  edges: [
+    edge('e0', 's0', 't0'),
+    edge('e1', 't0', 's1'),
+    edge('e2', 's1', 't1'),
+    edge('e3', 't1', 's2'),
+    actionEdge('e4', 's1', 'a0'),
+  ],
+});
+
+/** s0 -> s1 [set PP1=1] -> s2 [reset PP1=0] -> s3, one transition per tick. */
+const storedPair = () => ({
+  version: '1.0',
+  meta: { title: 'STORED PAIR', tags: [] },
+  nodes: [
+    step('s0', '0', 100, 'initialStep'),
+    transition('t0', 180),
+    step('s1', '10', 280),
+    transition('t1', 380),
+    step('s2', '20', 480),
+    transition('t2', 580),
+    step('s3', '30', 680),
+    {
+      id: 'aSet',
+      type: 'action',
+      position: { x: 620, y: 280 },
+      data: { label: 'SET PP1', actionType: 'set', actions: [{ symbol: 'PP1', state: '1' }] },
+      width: 220,
+      height: 92,
+    },
+    {
+      id: 'aReset',
+      type: 'action',
+      position: { x: 620, y: 480 },
+      data: { label: 'RESET PP1', actionType: 'reset', actions: [{ symbol: 'PP1', state: '0' }] },
+      width: 220,
+      height: 92,
+    },
+  ],
+  edges: [
+    edge('e0', 's0', 't0'),
+    edge('e1', 't0', 's1'),
+    edge('e2', 's1', 't1'),
+    edge('e3', 't1', 's2'),
+    edge('e4', 's2', 't2'),
+    edge('e5', 't2', 's3'),
+    actionEdge('e6', 's1', 'aSet'),
+    actionEdge('e7', 's2', 'aReset'),
+  ],
+});
+
+/** Run `n` ticks feeding each render's effective live inputs back in. */
+function runLive(file: any, base: SimInputs, n: number) {
+  const compiled = compileDiagram(file);
+  let state = createInitialState(compiled);
+  let live = effectiveSimInputs(base, activeActionOutputs(compiled.actions, state));
+  const trace: Array<{ live: SimInputs; outputs: SimInputs; on: boolean }> = [];
+  for (let i = 0; i < n; i++) {
+    state = tick(state, compiled, live, TICK_SECONDS);
+    const outputs = activeActionOutputs(compiled.actions, state);
+    live = effectiveSimInputs(base, outputs);
+    trace.push({ live, outputs, on: !!state.actions.get('a0')?.on });
+  }
+  return { compiled, state, live, trace };
+}
 
 describe('action row live values', () => {
   it('parses action states into live numeric values', () => {
@@ -141,5 +230,79 @@ describe('action row live values', () => {
     expect(m).toEqual({ PP1: 0, B1: 1 });
     s = tick(s, compiled, m, TICK_SECONDS);
     expect([...s.activeSteps]).toEqual(['s1']);
+  });
+
+  it('continuous action drives its live value only while the step is active', () => {
+    const staying = runLive(actionDiagram('continuous'), {}, 2);
+    expect(staying.trace[0].live).toEqual({ PP1: 1 });
+    expect(staying.trace[1].live).toEqual({ PP1: 1 });
+
+    const leaving = runLive(actionDiagram('continuous'), { B1: 1, PP1: 0 }, 2);
+    expect(leaving.trace[0].live).toEqual({ B1: 1, PP1: 1 });
+    expect(leaving.trace[1].live).toEqual({ B1: 1, PP1: 0 });
+    expect([...leaving.state.activeSteps]).toEqual(['s2']);
+  });
+
+  it('pulse action drives its live value for one tick on activation only', () => {
+    const { trace } = runLive(actionDiagram('pulse'), {}, 3);
+    expect(trace[0].live).toEqual({ PP1: 1 });
+    expect(trace[0].on).toBe(true);
+    expect(trace[1].live).toEqual({});
+    expect(trace[1].on).toBe(false);
+    expect(trace[2].live).toEqual({});
+  });
+
+  it('delayed action drives its live value only after its delay', () => {
+    const { trace } = runLive(actionDiagram('delayed', { time: '1s' }), {}, 12);
+    expect(trace[0].live).toEqual({});
+    expect(trace[9].live).toEqual({}); // 0.9 s
+    expect(trace[10].live).toEqual({ PP1: 1 }); // 1.0 s
+    expect(trace[11].live).toEqual({ PP1: 1 });
+  });
+
+  it('limited action stops driving its live value after its duration', () => {
+    const { trace } = runLive(actionDiagram('limited', { time: '1s' }), {}, 12);
+    expect(trace[0].live).toEqual({ PP1: 1 });
+    expect(trace[9].live).toEqual({ PP1: 1 }); // 0.9 s
+    expect(trace[10].live).toEqual({}); // 1.0 s expired
+    expect(trace[11].live).toEqual({});
+  });
+
+  it('conditional action drives its live value only when its condition is true', () => {
+    const off = runLive(actionDiagram('conditional', { condition: 'C2' }), { C2: 0 }, 2);
+    expect(off.trace[0].live).toEqual({ C2: 0 });
+    expect(off.trace[1].live).toEqual({ C2: 0 });
+
+    const on = runLive(actionDiagram('conditional', { condition: 'C2' }), { C2: 1 }, 2);
+    expect(on.trace[0].live).toEqual({ C2: 1, PP1: 1 });
+    expect(on.trace[1].live).toEqual({ C2: 1, PP1: 1 });
+  });
+
+  it('set action latches its live value after activation and keeps it after the step ends', () => {
+    const { trace, state } = runLive(actionDiagram('set'), { B1: 1 }, 2);
+    expect(trace[0].live).toEqual({ B1: 1, PP1: 1 });
+    expect(trace[1].live).toEqual({ B1: 1, PP1: 1 });
+    expect([...state.activeSteps]).toEqual(['s2']);
+    expect(trace[1].on).toBe(true);
+  });
+
+  it('reset action clears its live value on step deactivation', () => {
+    const file = actionDiagram('reset', {}, { symbol: 'PP1', state: '0' });
+    const base = { B1: 1, PP1: 1 };
+    const { trace, state } = runLive(file, base, 2);
+    expect(trace[0].live).toEqual(base); // step 10 still active: reset not fired yet
+    expect([...state.activeSteps]).toEqual(['s2']);
+    expect(trace[1].live).toEqual({ B1: 1, PP1: 0 });
+    expect(trace[1].outputs).toEqual({ PP1: 0 });
+    expect(trace[1].on).toBe(true);
+  });
+
+  it('a later reset clears an earlier set latch on the same symbol', () => {
+    const { trace, state } = runLive(storedPair(), {}, 4);
+    expect(trace[0].live).toEqual({ PP1: 1 }); // step 10 active: set
+    expect(trace[1].live).toEqual({ PP1: 1 }); // step 20 active: set still latched
+    expect(trace[2].live).toEqual({ PP1: 0 }); // leaving step 20: reset clears set
+    expect(trace[3].live).toEqual({ PP1: 0 }); // reset stays latched
+    expect([...state.activeSteps]).toEqual(['s3']);
   });
 });

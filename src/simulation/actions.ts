@@ -2,11 +2,15 @@
 // tick, evaluate each action's output. IEC 60848 semantics, simplified:
 //   continuous  — on while the owning step is active
 //   pulse       — on for exactly one tick, on the step's rising edge
-//   set         — latches on when the step activates (stays until a reset fires)
-//   reset       — latches off when the step activates
-//   delayed     — on N seconds after the step becomes active
+//   set         — latches when the step activates; stays until a reset clears it
+//   reset       — latches when the step deactivates; clears an older set on the
+//                 same symbol
+//   delayed     — on N seconds after the step becomes active; ends with the step
 //   limited     — on while the step is active, but off again after N seconds
 //   conditional — on while the step is active AND the extra condition holds
+//
+// Stored assignments (set/reset) are resolution-ordered: the latest trigger
+// clears an older stored assignment on the same symbol.
 //
 // Conflicts are not resolved: any output label driven by active actions with
 // different owning steps is reported (the UI paints it red).
@@ -56,6 +60,17 @@ export function actionRowValue(raw: unknown): number | undefined {
   return 1;
 }
 
+/** Symbols assigned by an action's structured rows (uppercase, unique). */
+function actionRowSymbols(a: CompiledAction): string[] {
+  const rows = Array.isArray(a.node?.data?.actions) ? a.node.data.actions : [];
+  const out = new Set<string>();
+  for (const row of rows) {
+    const name = String(row?.symbol ?? '').trim().toUpperCase();
+    if (name) out.add(name);
+  }
+  return [...out];
+}
+
 /** Live values driven by currently active structured Action rows.
  *  Each action's `data.actions` entries assign `symbol = state`; later active
  *  rows win when several actions target the same symbol. Legacy actions with
@@ -101,11 +116,13 @@ export function evaluateActions(
   dt: number,
 ): ActionEvalResult {
   const next = new Map<string, { on: boolean; elapsed: number; latched: boolean }>();
+  const triggeredStored: string[] = [];
   for (const a of compiled) {
     const prev = state.get(a.id) || { on: false, elapsed: 0, latched: false };
     const isActive = a.owner ? nextActive.has(a.owner) : false;
     const wasActive = a.owner ? prevActive.has(a.owner) : false;
     const rising = isActive && !wasActive;
+    const falling = !isActive && wasActive;
 
     let on = false;
     let elapsed = prev.elapsed;
@@ -116,7 +133,8 @@ export function evaluateActions(
     } else if (!wasActive) {
       elapsed = 0; // rising edge restarts the timer this tick
     } else {
-      elapsed = prev.elapsed + dt;
+      // Round to microseconds so repeated 0.1 s ticks land exactly on timers.
+      elapsed = Math.round((prev.elapsed + dt) * 1e6) / 1e6;
     }
 
     switch (a.kind) {
@@ -124,11 +142,18 @@ export function evaluateActions(
         on = rising;
         break;
       case 'set':
-        if (rising) latched = true;
+        if (rising) {
+          latched = true;
+          triggeredStored.push(a.id);
+        }
         on = latched;
         break;
       case 'reset':
-        if (rising) latched = false;
+        // Stored on step deactivation (IEC 60848 "memorizada a la desactivación").
+        if (falling) {
+          latched = true;
+          triggeredStored.push(a.id);
+        }
         on = latched;
         break;
       case 'delayed':
@@ -146,6 +171,30 @@ export function evaluateActions(
         break;
     }
     next.set(a.id, { on, elapsed, latched });
+  }
+
+  // Stored assignments (set on activation / reset on deactivation): the latest
+  // trigger clears an older stored assignment on a shared symbol. If several
+  // trigger on the same tick, later document order wins.
+  for (const id of triggeredStored) {
+    const a = compiled.find((x) => x.id === id);
+    if (!a) continue;
+    const syms = new Set(actionRowSymbols(a));
+    if (!syms.size) continue;
+    for (const b of compiled) {
+      if (b.id === id || (b.kind !== 'set' && b.kind !== 'reset')) continue;
+      const st = next.get(b.id);
+      if (!st?.latched) continue;
+      if (actionRowSymbols(b).some((s) => syms.has(s))) {
+        st.latched = false;
+        st.on = false;
+      }
+    }
+    const own = next.get(id);
+    if (own) {
+      own.latched = true;
+      own.on = true;
+    }
   }
 
   // Conflict detection: same output label, different owners, both on.

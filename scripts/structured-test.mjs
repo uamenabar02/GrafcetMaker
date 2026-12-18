@@ -171,7 +171,24 @@ try {
 
   async function clickNode(selector, openedExpr) {
     for (let i = 0; i < 4; i++) {
-      await click(cdp, selector);
+      // Click a visible point of the node: the open I/O dock overlays the left
+      // edge of the canvas, so the geometric centre may sit under it.
+      const pt = await cdp.evaluate(`(() => {
+        const el = document.querySelector(${JSON.stringify(selector)});
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        for (const fx of [0.5, 0.75, 0.25, 0.9, 0.62]) {
+          for (const fy of [0.5, 0.4, 0.6]) {
+            const x = r.left + r.width * fx;
+            const y = r.top + r.height * fy;
+            const hit = document.elementFromPoint(x, y);
+            if (hit && (hit === el || el.contains(hit))) return { x, y };
+          }
+        }
+        return null;
+      })()`);
+      if (!pt) return false;
+      await clickAt(cdp, pt.x, pt.y);
       await sleep(400);
       if (await cdp.evaluate(openedExpr)) return true;
     }
@@ -244,8 +261,13 @@ try {
   check('action panel shows collapsible Actions section', /(accion|action)/i.test(actHead), actHead.trim());
   await typeInto(cdp, '.node-editor .ne-body > input.ne-input', 0, 'CERRAR PINZA', { replace: true });
   await click(cdp, '.node-editor .ne-add-row');
-  await sleep(250);
-  await typeInto(cdp, '.node-editor .ne-struct-row .ne-sym', 0, 'MOTOR');
+  for (let i = 0; i < 20; i++) {
+    const ready = await cdp.evaluate(`document.querySelectorAll('.node-editor .ne-struct-row input').length >= 2`);
+    if (ready) break;
+    await sleep(100);
+  }
+  await sleep(150);
+  await typeInto(cdp, '.node-editor .ne-struct-row .ne-sym', 0, 'MOTOR', { replace: true });
   await typeInto(cdp, '.node-editor .ne-struct-row .ne-state', 0, 'OPEN', { replace: true });
   await sleep(400);
   const actionName = await cdp.evaluate(`document.querySelector('.node-editor .ne-body > input.ne-input')?.value || ''`);
@@ -259,7 +281,12 @@ try {
       const raw = JSON.parse(readFileSync(fixturePath, 'utf8'));
       const t1 = raw.nodes?.find((n) => n.id === 't1');
       const a1 = raw.nodes?.find((n) => n.id === 'a1');
-      if (t1?.data?.comment === 'PP1 = 1 OR C2 = 1' && a1?.data?.label === 'CERRAR PINZA') {
+      if (
+        t1?.data?.comment === 'PP1 = 1 OR C2 = 1' &&
+        a1?.data?.label === 'CERRAR PINZA' &&
+        a1?.data?.actions?.[0]?.symbol === 'MOTOR' &&
+        a1?.data?.actions?.[0]?.state === 'OPEN'
+      ) {
         saved = { t1, a1 };
         break;
       }
