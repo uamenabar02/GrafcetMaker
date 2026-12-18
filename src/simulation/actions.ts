@@ -12,7 +12,7 @@
 // different owning steps is reported (the UI paints it red).
 
 import { evalCond, parseCondition } from './conditions';
-import type { SimInputs } from './state';
+import type { SimInputs, SimState } from './state';
 
 export interface CompiledAction {
   id: string;
@@ -40,6 +40,56 @@ export function parseActionTime(raw: string): number {
   if (unit === 'MIN') return n * 60;
   if (unit === 'H') return n * 3600;
   return n;
+}
+
+/** Parse a structured Action row's state into the live variable value it drives.
+ *  1/0 and numeric states become numbers; common boolean words map to 1/0;
+ *  any other named state (OPEN, RUN…) is truthy. Relational hints ("> 0")
+ *  are not absolute values and return undefined. An empty state means ON (1). */
+export function actionRowValue(raw: unknown): number | undefined {
+  const s = String(raw ?? '').trim().toUpperCase();
+  if (!s) return 1;
+  if (s === '1' || s === 'ON' || s === 'TRUE' || s === 'YES' || s === 'VRAI' || s === '↑') return 1;
+  if (s === '0' || s === 'OFF' || s === 'FALSE' || s === 'NO' || s === 'FAUX' || s === '↓') return 0;
+  if (/^[+-]?\d+(?:\.\d+)?$/.test(s)) return Number(s);
+  if (/^(>=|<=|==|!=|<>|=|>|<)/.test(s)) return undefined;
+  return 1;
+}
+
+/** Live values driven by currently active structured Action rows.
+ *  Each action's `data.actions` entries assign `symbol = state`; later active
+ *  rows win when several actions target the same symbol. Legacy actions with
+ *  no rows produce no assignments. */
+export function activeActionOutputs(actions: CompiledAction[], state: SimState | null): SimInputs {
+  const out: SimInputs = {};
+  if (!state) return out;
+  for (const a of actions) {
+    if (!state.actions.get(a.id)?.on) continue;
+    const rows = Array.isArray(a.node?.data?.actions) ? a.node.data.actions : [];
+    for (const row of rows) {
+      const name = String(row?.symbol ?? '').trim().toUpperCase();
+      if (!name) continue;
+      const value = actionRowValue(row?.state);
+      if (value !== undefined) out[name] = value;
+    }
+  }
+  return out;
+}
+
+/** Effective live inputs for the simulator: active action assignments overlay
+ *  the user's manual values, except for symbols the user explicitly edited
+ *  since that action output last changed. */
+export function effectiveSimInputs(
+  base: SimInputs,
+  outputs: SimInputs,
+  overrides?: ReadonlySet<string> | null,
+): SimInputs {
+  const out: SimInputs = { ...base };
+  for (const [name, value] of Object.entries(outputs)) {
+    if (overrides?.has(name)) continue;
+    out[name] = value;
+  }
+  return out;
 }
 
 export function evaluateActions(

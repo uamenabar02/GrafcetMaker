@@ -63,6 +63,7 @@ import type { SymbolEntry, VersionEntry } from './domain/model';
 import SimulationPanel from './simulation/SimulationPanel';
 import { compileDiagram, createInitialState, tick, type CompiledDiagram } from './simulation/engine';
 import { collectInputs } from './simulation/conditions';
+import { actionRowValue, activeActionOutputs, effectiveSimInputs } from './simulation/actions';
 import { TICK_SECONDS, type SimInputMeta, type SimInputs, type SimState } from './simulation/state';
 
 type AnyNode = any;
@@ -70,6 +71,27 @@ type AnyEdge = Edge;
 
 const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v));
 const toPosixPath = (p: string) => p.replace(/\\/g, '/');
+
+// Inputs the diagram references — condition identifiers + structured Action
+// row symbols — with numeric vs boolean live-control metadata.
+function collectSimInputMeta(compiled: CompiledDiagram): SimInputMeta[] {
+  const meta = new Map<string, boolean>();
+  for (const t of compiled.transitions) collectInputs(t.cond, meta);
+  for (const a of compiled.actions) {
+    collectInputs(a.cond, meta);
+    const rows = Array.isArray(a.node?.data?.actions) ? a.node.data.actions : [];
+    for (const row of rows) {
+      const name = String(row?.symbol ?? '').trim().toUpperCase();
+      if (!name) continue;
+      const value = actionRowValue(row?.state);
+      const numeric = value !== undefined && value !== 0 && value !== 1;
+      if (!meta.has(name) || (numeric && !meta.get(name))) meta.set(name, numeric);
+    }
+  }
+  return [...meta.entries()]
+    .sort((a, b) => (a[0] < b[0] ? -1 : 1))
+    .map(([name, numeric]) => ({ name, numeric }));
+}
 
 function rfFromFile(file: GrafcetFile): { nodes: AnyNode[]; edges: AnyEdge[] } {
   const nodes = (file.nodes || []).map((n) => {
@@ -267,12 +289,14 @@ function Shell() {
   const [simCompiled, setSimCompiled] = useState<CompiledDiagram | null>(null);
   const [simState, setSimState] = useState<SimState | null>(null);
   const [simInputs, setSimInputs] = useState<SimInputs>({});
+  const [simOverrides, setSimOverrides] = useState<ReadonlySet<string>>(() => new Set());
   const [simInputMeta, setSimInputMeta] = useState<SimInputMeta[]>([]);
   const [simRunning, setSimRunning] = useState(false);
   const [simSpeed, setSimSpeed] = useState(1);
   const simLockPrev = useRef(false);
   const simStateRef = useRef<SimState | null>(null);
   const simInputsRef = useRef<SimInputs>({});
+  const simOverridesRef = useRef<Set<string>>(new Set());
   const simExitRef = useRef<() => void>(() => {});
   const [editorClosedId, setEditorClosedId] = useState<string | null>(null);
   const [mouseFlow, setMouseFlow] = useState<{ x: number; y: number } | null>(null);
@@ -1479,13 +1503,39 @@ function Shell() {
   // mechanism (one effect already syncs lockedRef + window.__gmLocked), so
   // preset bars, resize handles, dragging and connecting are all disabled
   // with no extra wiring. Exiting restores the user's own lock choice.
-  const setSimInput = useCallback((name: string, value: number) => {
-    setSimInputs((prev) => {
-      const next = { ...prev, [name]: value };
-      simInputsRef.current = next;
-      return next;
-    });
-  }, []);
+  // Live value = manual base inputs overlaid by active structured Action rows;
+  // a manual edit to a driven symbol overrides it until that action output
+  // changes again.
+  const simLiveInputs = useMemo(
+    () =>
+      simMode && simCompiled && simState
+        ? effectiveSimInputs(
+            simInputs,
+            activeActionOutputs(simCompiled.actions, simState),
+            simOverrides,
+          )
+        : simInputs,
+    [simMode, simCompiled, simState, simInputs, simOverrides],
+  );
+
+  const setSimInput = useCallback(
+    (name: string, value: number) => {
+      const key = String(name).trim().toUpperCase();
+      const base = { ...simInputsRef.current, [key]: value };
+      simInputsRef.current = base;
+      setSimInputs(base);
+      const outputs =
+        simCompiled && simStateRef.current
+          ? activeActionOutputs(simCompiled.actions, simStateRef.current)
+          : {};
+      const nextOverrides = new Set(simOverridesRef.current);
+      if (Object.prototype.hasOwnProperty.call(outputs, key)) nextOverrides.add(key);
+      else nextOverrides.delete(key);
+      simOverridesRef.current = nextOverrides;
+      setSimOverrides(nextOverrides);
+    },
+    [simCompiled],
+  );
 
   // Mirror the live sim state into node data so the renderers can paint
   // active steps / on-actions / conflicts. Runtime fields (__sim*) are
@@ -1509,15 +1559,13 @@ function Shell() {
     const compiled = compileDiagram(currentFile);
     if (!compiled.steps.length) return; // nothing to simulate
     simLockPrev.current = !!locked; // restore the user's choice on exit
-    const meta = new Map<string, boolean>();
-    for (const t of compiled.transitions) collectInputs(t.cond, meta);
-    for (const a of compiled.actions) collectInputs(a.cond, meta);
     setSimCompiled(compiled);
-    setSimInputMeta(
-      [...meta.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([name, numeric]) => ({ name, numeric })),
-    );
+    setSimInputMeta(collectSimInputMeta(compiled));
     setSimInputs({});
     simInputsRef.current = {};
+    const overrides = new Set<string>();
+    simOverridesRef.current = overrides;
+    setSimOverrides(overrides);
     simStateRef.current = createInitialState(compiled);
     setSimState(simStateRef.current);
     applySimVisuals(simStateRef.current);
@@ -1543,6 +1591,9 @@ function Shell() {
     setSimState(null);
     simStateRef.current = null;
     setSimCompiled(null);
+    const overrides = new Set<string>();
+    simOverridesRef.current = overrides;
+    setSimOverrides(overrides);
     setLocked(!!simLockPrev.current); // back to the user's own lock state
     stripSimFields();
   }, [setLocked, stripSimFields]);
@@ -1550,7 +1601,26 @@ function Shell() {
 
   const simTick = useCallback(() => {
     if (!simCompiled || !simStateRef.current) return;
-    const next = tick(simStateRef.current, simCompiled, simInputsRef.current, TICK_SECONDS);
+    const prevOutputs = activeActionOutputs(simCompiled.actions, simStateRef.current);
+    const live = effectiveSimInputs(simInputsRef.current, prevOutputs, simOverridesRef.current);
+    const next = tick(simStateRef.current, simCompiled, live, TICK_SECONDS);
+    const nextOutputs = activeActionOutputs(simCompiled.actions, next);
+    let nextOverrides = simOverridesRef.current;
+    let changedOverrides = false;
+    const names = new Set([...Object.keys(prevOutputs), ...Object.keys(nextOutputs)]);
+    for (const name of names) {
+      if (prevOutputs[name] !== nextOutputs[name] && nextOverrides.has(name)) {
+        if (!changedOverrides) {
+          nextOverrides = new Set(nextOverrides);
+          changedOverrides = true;
+        }
+        nextOverrides.delete(name);
+      }
+    }
+    if (changedOverrides) {
+      simOverridesRef.current = nextOverrides;
+      setSimOverrides(nextOverrides);
+    }
     simStateRef.current = next;
     setSimState(next);
     applySimVisuals(next);
@@ -1561,6 +1631,9 @@ function Shell() {
     const s = createInitialState(simCompiled);
     simStateRef.current = s;
     setSimState(s);
+    const overrides = new Set<string>();
+    simOverridesRef.current = overrides;
+    setSimOverrides(overrides);
     applySimVisuals(s);
   }, [simCompiled, applySimVisuals]);
 
@@ -1591,13 +1664,7 @@ function Shell() {
   // receptivities) — offered to be added to the symbol table in one click.
   const detectedInputMeta = useMemo(() => {
     try {
-      const compiled = compileDiagram(currentFile);
-      const meta = new Map<string, boolean>();
-      for (const t of compiled.transitions) collectInputs(t.cond, meta);
-      for (const a of compiled.actions) collectInputs(a.cond, meta);
-      return [...meta.entries()]
-        .sort((a, b) => (a[0] < b[0] ? -1 : 1))
-        .map(([name, numeric]) => ({ name, numeric }));
+      return collectSimInputMeta(compileDiagram(currentFile));
     } catch {
       return [] as SimInputMeta[];
     }
@@ -3006,7 +3073,7 @@ function Shell() {
               onExportSymbols={(v, f) => void exportSymbolsCsv(v, f)}
               onClose={() => setSymbolsDockOpen(false)}
               simulating={simMode}
-              liveInputs={simInputs}
+              liveInputs={simLiveInputs}
               liveInputMeta={simInputMeta}
               onSetLiveInput={(n, v) => setSimInput(n, v)}
               onPulseLiveInput={(n, down) => setSimInput(n, down ? 1 : 0)}
@@ -3184,7 +3251,7 @@ function Shell() {
           onExportSymbols={(v, f) => void exportSymbolsCsv(v, f)}
           onClose={() => setSymbolsOpen(false)}
           simulating={simMode}
-          liveInputs={simInputs}
+          liveInputs={simLiveInputs}
           liveInputMeta={simMode ? simInputMeta : detectedInputMeta}
           onSetLiveInput={(n, v) => setSimInput(n, v)}
           onPulseLiveInput={(n, down) => setSimInput(n, down ? 1 : 0)}

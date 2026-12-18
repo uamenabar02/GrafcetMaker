@@ -156,7 +156,7 @@ const fixture = {
     { id: 's1', type: 'step', position: { x: 400, y: 220 }, data: { label: '10' }, width: 60, height: 60 },
     { id: 't2', type: 'transition', position: { x: 400, y: 280 }, data: { label: '20' }, width: 84, height: 90 },
     { id: 's2', type: 'step', position: { x: 400, y: 340 }, data: { label: '20' }, width: 60, height: 60 },
-    { id: 'a0', type: 'action', position: { x: 620, y: 220 }, data: { label: 'OUT1', actionType: 'continuous' }, width: 220, height: 92 },
+    { id: 'a0', type: 'action', position: { x: 620, y: 220 }, data: { label: 'OUT1', actionType: 'continuous', actions: [{ symbol: 'B1', state: '1' }] }, width: 220, height: 92 },
   ],
   edges: [
     { id: 'e1', source: 's0', target: 't1', sourceHandle: 'bottom', targetHandle: 'top', type: 'grafcet' },
@@ -240,6 +240,16 @@ try {
   check('with PP1=1 the sequence advances to step 10', active2 === '10', `active="${active2}"`);
   const actionOn = await app.evaluate(`!!document.querySelector('.gm-action.gm-sim-on')`);
   check('continuous action on step 10 lights up', actionOn);
+  const b1Driven = await app.evaluate(
+    `document.querySelector('.symbols-dock .sim-toggle[title="B1"]')?.textContent?.trim() || ''`,
+  );
+  check('step action writes B1=1 to its live value', b1Driven === '1', `value=${b1Driven}`);
+  await click(app, '.symbols-dock .sim-toggle[title="B1"]');
+  await sleep(250);
+  const b1Manual = await app.evaluate(
+    `document.querySelector('.symbols-dock .sim-toggle[title="B1"]')?.textContent?.trim() || ''`,
+  );
+  check('live value still accepts manual change during an active action', b1Manual === '0', `value=${b1Manual}`);
 
   // 4) unconditional transition: one more step moves to 20
   await click(app, '.sim-bar .sim-btn:nth-of-type(2)');
