@@ -1,10 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
-  actionRowTerm,
-  actionsToText,
   conditionRowTerm,
   conditionsToText,
-  type ActionRow,
   type ConditionRow,
 } from '../src/domain/structured';
 import { collectInputs, evalCond, parseCondition } from '../src/simulation/conditions';
@@ -66,22 +63,8 @@ describe('structured condition rows', () => {
   });
 });
 
-describe('structured action rows', () => {
-  it('formats symbol/state terms and joins them', () => {
-    expect(actionRowTerm({ symbol: 'C4', state: 'OPEN' })).toBe('C4 = OPEN');
-    expect(actionRowTerm({ symbol: 'OUT1', state: '' })).toBe('OUT1');
-    const rows: ActionRow[] = [
-      { symbol: 'C4', state: 'OPEN' },
-      { symbol: 'OUT1', state: '1' },
-    ];
-    expect(actionsToText(rows)).toBe('C4 = OPEN; OUT1 = 1');
-    expect(actionsToText([{ symbol: ' ', state: '1' }])).toBe('');
-    expect(actionsToText([])).toBe('');
-  });
-});
-
 describe('structured rows in diagrams', () => {
-  it('cleanFile keeps conditions/actions arrays and generated text intact', () => {
+  it('cleanFile keeps conditions/actions arrays and action name independent', () => {
     const file: any = {
       version: '1.0',
       createdWith: 'GrafcetMaker',
@@ -102,13 +85,17 @@ describe('structured rows in diagrams', () => {
           id: 'a1',
           type: 'action',
           position: { x: 0, y: 100 },
-          data: { label: 'MOTOR = 1', actions: [{ symbol: 'MOTOR', state: '1' }] },
+          data: {
+            label: 'Cerrar pinza',
+            actions: [{ symbol: 'MOTOR', state: '1' }],
+          },
         },
       ],
       edges: [],
     };
     const cleaned = cleanFile(file);
     expect((cleaned.nodes[0].data as any).conditions).toEqual([{ symbol: 'PP1', state: '1', op: 'AND' }]);
+    expect((cleaned.nodes[1].data as any).label).toBe('Cerrar pinza');
     expect((cleaned.nodes[1].data as any).actions).toEqual([{ symbol: 'MOTOR', state: '1' }]);
   });
 

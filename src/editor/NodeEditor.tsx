@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ACTION_TYPES, STEP_TYPES, TRANSITION_TYPES, type SymbolEntry } from '../domain/model';
 import {
-  actionsToText,
   conditionsToText,
   STATE_SUGGESTIONS,
   type ActionRow,
@@ -109,10 +108,10 @@ export default function NodeEditor({
   const condRows: ConditionRow[] = Array.isArray(draft.conditions) ? draft.conditions : [];
   const actionRows: ActionRow[] = Array.isArray(draft.actions) ? draft.actions : [];
   const hasCondRows = condRows.some((r) => String(r?.symbol ?? '').trim());
-  const hasActionRows = actionRows.some((r) => String(r?.symbol ?? '').trim());
 
-  // Structured rows edit both the row array and the generated text field the
-  // canvas/simulator read (`comment` for transitions, `label` for actions).
+  // Structured condition rows also generate the transition text the canvas and
+  // simulator read (`comment`). Action rows stay purely in the Actions section
+  // so the action name/label remains an independent description.
   const setCondRows = (rows: ConditionRow[], commitNow = false, clearWhenEmpty = false) => {
     const next: Record<string, any> = { ...draft, conditions: rows };
     if (rows.some((r) => String(r?.symbol ?? '').trim())) next.comment = conditionsToText(rows);
@@ -120,10 +119,8 @@ export default function NodeEditor({
     setDraft(next);
     if (commitNow) onPatch(node.id, next);
   };
-  const setActionRows = (rows: ActionRow[], commitNow = false, clearWhenEmpty = false) => {
+  const setActionRows = (rows: ActionRow[], commitNow = false) => {
     const next: Record<string, any> = { ...draft, actions: rows };
-    if (rows.some((r) => String(r?.symbol ?? '').trim())) next.label = actionsToText(rows);
-    else if (clearWhenEmpty) next.label = '';
     setDraft(next);
     if (commitNow) onPatch(node.id, next);
   };
@@ -393,12 +390,7 @@ export default function NodeEditor({
                 </button>
               ))}
             </div>
-            {textInput(
-              String(draft.label ?? ''),
-              (v) => set('label', v),
-              tr('actionTextPh'),
-              hasActionRows ? { readOnly: true, title: actionsToText(actionRows) } : undefined,
-            )}
+            {textInput(String(draft.label ?? ''), (v) => set('label', v), tr('actionTextPh'))}
             {(draft.actionType === 'delayed' || draft.actionType === 'limited') &&
               textInput(String(draft.time ?? ''), (v) => set('time', v), tr('timePh'))}
             {draft.actionType === 'conditional' &&
@@ -451,7 +443,7 @@ export default function NodeEditor({
                         type="button"
                         className="icon-btn ne-row-del"
                         title={tr('delete')}
-                        onClick={() => setActionRows(actionRows.filter((_, j) => j !== i), true, true)}
+                        onClick={() => setActionRows(actionRows.filter((_, j) => j !== i), true)}
                       >
                         ✕
                       </button>

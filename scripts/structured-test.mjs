@@ -1,6 +1,7 @@
 // Live CDP test (unpackaged Electron) for the structured Symbol/State sections:
 //  - transition/action element panel has a collapsible section (chevron)
-//  - rows generate data.comment / data.label and persist to disk
+//  - condition rows generate data.comment; action rows stay in data.actions
+//  - action name/label remains an independent description when rows change
 //  - generated transition condition drives the simulator
 //  - save indicator clears the open I/O dock
 //  - symbol table shows addresses without ×N usage badges
@@ -237,26 +238,28 @@ try {
   const rowCountBadge = await cdp.evaluate(`document.querySelector('.node-editor .ne-struct-count')?.textContent?.trim() || ''`);
   check('condition section shows row count badge', rowCountBadge === '2', rowCountBadge);
 
-  // 4) action element panel: collapsible action section, MOTOR = OPEN
+  // 4) action element panel: action name stays descriptive, rows live in Actions section
   await clickNode('.gm-action', `/(acci|action)/i.test(document.querySelector('.node-editor .ne-struct-head')?.textContent || '')`);
   const actHead = await cdp.evaluate(`document.querySelector('.node-editor .ne-struct-head')?.textContent || ''`);
   check('action panel shows collapsible Actions section', /(accion|action)/i.test(actHead), actHead.trim());
+  await typeInto(cdp, '.node-editor .ne-body > input.ne-input', 0, 'CERRAR PINZA', { replace: true });
   await click(cdp, '.node-editor .ne-add-row');
   await sleep(250);
   await typeInto(cdp, '.node-editor .ne-struct-row .ne-sym', 0, 'MOTOR');
   await typeInto(cdp, '.node-editor .ne-struct-row .ne-state', 0, 'OPEN', { replace: true });
   await sleep(400);
+  const actionName = await cdp.evaluate(`document.querySelector('.node-editor .ne-body > input.ne-input')?.value || ''`);
   const actionLabel = await cdp.evaluate(`document.querySelector('.gm-action-label')?.textContent?.trim() || ''`);
-  check('action rows generate canvas action text', actionLabel === 'MOTOR = OPEN', actionLabel);
+  check('action name input stays independent from action rows', actionName === 'CERRAR PINZA' && actionLabel === 'CERRAR PINZA', `input="${actionName}" canvas="${actionLabel}"`);
 
-  // 5) autosave persisted both structured arrays and generated text
+  // 5) autosave persisted both structured arrays and the descriptive action name
   let saved = null;
   for (let i = 0; i < 20; i++) {
     try {
       const raw = JSON.parse(readFileSync(fixturePath, 'utf8'));
       const t1 = raw.nodes?.find((n) => n.id === 't1');
       const a1 = raw.nodes?.find((n) => n.id === 'a1');
-      if (t1?.data?.comment === 'PP1 = 1 OR C2 = 1' && a1?.data?.label === 'MOTOR = OPEN') {
+      if (t1?.data?.comment === 'PP1 = 1 OR C2 = 1' && a1?.data?.label === 'CERRAR PINZA') {
         saved = { t1, a1 };
         break;
       }
@@ -264,7 +267,7 @@ try {
     await sleep(500);
   }
   check(
-    'structured rows + text saved to diagram file',
+    'structured rows + action name saved to diagram file',
     !!saved &&
       Array.isArray(saved.t1.data.conditions) &&
       saved.t1.data.conditions.length === 2 &&
@@ -272,10 +275,22 @@ try {
       Array.isArray(saved.a1.data.actions) &&
       saved.a1.data.actions[0]?.symbol === 'MOTOR' &&
       saved.a1.data.actions[0]?.state === 'OPEN',
-    saved ? JSON.stringify({ cond: saved.t1.data.conditions, act: saved.a1.data.actions }) : 'not saved',
+    saved ? JSON.stringify({ cond: saved.t1.data.conditions, label: saved.a1.data.label, act: saved.a1.data.actions }) : 'not saved',
   );
 
-  // 6) simulator uses the generated condition: PP1=0, C2=1 → OR fires → step 10
+  // 6) deleting the row from Actions must NOT delete the action name
+  await click(cdp, '.node-editor .ne-row-del');
+  await sleep(400);
+  const afterDelName = await cdp.evaluate(`document.querySelector('.node-editor .ne-body > input.ne-input')?.value || ''`);
+  const afterDelLabel = await cdp.evaluate(`document.querySelector('.gm-action-label')?.textContent?.trim() || ''`);
+  const rowsLeft = await cdp.evaluate(`document.querySelectorAll('.node-editor .ne-struct-row').length`);
+  check(
+    'deleting an Actions row keeps the action name',
+    afterDelName === 'CERRAR PINZA' && afterDelLabel === 'CERRAR PINZA' && rowsLeft === 0,
+    `input="${afterDelName}" canvas="${afterDelLabel}" rows=${rowsLeft}`,
+  );
+
+  // 7) simulator uses the generated condition: PP1=0, C2=1 → OR fires → step 10
   await click(cdp, '.sim-enter-btn');
   await sleep(700);
   const active0 = await cdp.evaluate(`document.querySelector('.gm-sim-active .gm-node-text')?.textContent?.trim() || ''`);

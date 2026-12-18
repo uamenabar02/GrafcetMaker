@@ -44,21 +44,5 @@ export function conditionsToText(rows: ConditionRow[] | null | undefined): strin
     .join(' ');
 }
 
-/** One action term, e.g. `C4 - PINZA = OPEN`. */
-export function actionRowTerm(row: ActionRow): string {
-  const sym = String(row?.symbol ?? '').trim();
-  if (!sym) return '';
-  const state = String(row?.state ?? '').trim();
-  return state ? `${sym} = ${state}` : sym;
-}
-
-/** Action rows → readable action text for `data.label`. */
-export function actionsToText(rows: ActionRow[] | null | undefined): string {
-  return (rows || [])
-    .map(actionRowTerm)
-    .filter(Boolean)
-    .join('; ');
-}
-
 /** Common state hints offered in the Symbol/State datalist inputs. */
 export const STATE_SUGGESTIONS = ['1', '0', '↑', '↓', '> 0', '< 0'];
