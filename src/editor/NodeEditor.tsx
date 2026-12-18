@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ACTION_TYPES, STEP_TYPES, TRANSITION_TYPES, type SymbolEntry } from '../domain/model';
 import {
-  conditionsToText,
   STATE_SUGGESTIONS,
   type ActionRow,
   type ConditionOp,
@@ -107,15 +106,11 @@ export default function NodeEditor({
 
   const condRows: ConditionRow[] = Array.isArray(draft.conditions) ? draft.conditions : [];
   const actionRows: ActionRow[] = Array.isArray(draft.actions) ? draft.actions : [];
-  const hasCondRows = condRows.some((r) => String(r?.symbol ?? '').trim());
-
-  // Structured condition rows also generate the transition text the canvas and
-  // simulator read (`comment`). Action rows stay purely in the Actions section
-  // so the action name/label remains an independent description.
-  const setCondRows = (rows: ConditionRow[], commitNow = false, clearWhenEmpty = false) => {
+  // Structured condition rows stay in `data.conditions`; the transition
+  // Comment text remains an independent description (same separation as
+  // action rows vs. action name). The simulator reads `conditions` directly.
+  const setCondRows = (rows: ConditionRow[], commitNow = false) => {
     const next: Record<string, any> = { ...draft, conditions: rows };
-    if (rows.some((r) => String(r?.symbol ?? '').trim())) next.comment = conditionsToText(rows);
-    else if (clearWhenEmpty) next.comment = '';
     setDraft(next);
     if (commitNow) onPatch(node.id, next);
   };
@@ -242,12 +237,7 @@ export default function NodeEditor({
           <>
             {typeRow(TRANSITION_TYPES, TRANS_GLYPHS)}
             <div className="ne-row">
-              {textInput(
-                String(draft.comment ?? ''),
-                (v) => set('comment', v),
-                tr('commentPh'),
-                hasCondRows ? { readOnly: true, title: conditionsToText(condRows) } : undefined,
-              )}
+              {textInput(String(draft.comment ?? ''), (v) => set('comment', v), tr('commentPh'))}
               {textInput(String(draft.label ?? ''), (v) => set('label', v), tr('number'))}
               <span className="ne-chips">
                 <button type="button" title={tr('alwaysTrue')} onClick={() => { set('label', '1'); commit({ label: '1' }); }}>
@@ -327,7 +317,7 @@ export default function NodeEditor({
                         type="button"
                         className="icon-btn ne-row-del"
                         title={tr('delete')}
-                        onClick={() => setCondRows(condRows.filter((_, j) => j !== i), true, true)}
+                        onClick={() => setCondRows(condRows.filter((_, j) => j !== i), true)}
                       >
                         ✕
                       </button>

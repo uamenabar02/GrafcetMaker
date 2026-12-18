@@ -64,7 +64,7 @@ import SimulationPanel from './simulation/SimulationPanel';
 import { compileDiagram, createInitialState, tick, type CompiledDiagram } from './simulation/engine';
 import { collectInputs } from './simulation/conditions';
 import { actionRowValue, activeActionOutputs, effectiveSimInputs } from './simulation/actions';
-import { TICK_SECONDS, type SimInputMeta, type SimInputs, type SimState } from './simulation/state';
+import { TICK_SECONDS, simTickIntervalMs, type SimInputMeta, type SimInputs, type SimState } from './simulation/state';
 
 type AnyNode = any;
 type AnyEdge = Edge;
@@ -1637,11 +1637,11 @@ function Shell() {
     applySimVisuals(s);
   }, [simCompiled, applySimVisuals]);
 
-  // Run loop: fixed ticks-per-second = simSpeed (dt stays TICK_SECONDS, so
-  // timers run in realistic seconds at 1×).
+  // Run loop: each tick advances TICK_SECONDS of simulated time; the wall-clock
+  // interval scales with simSpeed so 1× runs in real time (2 s = 2 s).
   useEffect(() => {
     if (!simMode || !simRunning || !simCompiled) return;
-    const iv = window.setInterval(() => simTick(), Math.max(30, 1000 / simSpeed));
+    const iv = window.setInterval(() => simTick(), simTickIntervalMs(simSpeed));
     return () => window.clearInterval(iv);
   }, [simMode, simRunning, simSpeed, simCompiled, simTick]);
 

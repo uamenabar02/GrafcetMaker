@@ -26,6 +26,7 @@ import {
   isTransitionType,
 } from '../domain/model';
 import { evalCond, parseCondition, type Cond } from './conditions';
+import { conditionsToText } from '../domain/structured';
 import { evaluateActions, parseActionTime, type CompiledAction } from './actions';
 import { makeActionState, TICK_SECONDS, type SimInputs, type SimState } from './state';
 
@@ -79,11 +80,14 @@ const LOOP_MARKERS = new Set(['loopNode', 'startLoop', 'endLoop']);
 const isPassThrough = (t: string) => isDivergenceType(t) || LOOP_MARKERS.has(t);
 
 // Real receptivity text lives in `comment`; `label` holds the transition
-// number ("20", "30"). Fall back to label only when there is no comment, so
-// grafcet.io imports and the editor's own files both evaluate correctly.
+// number ("20", "30"). Structured `conditions` rows take precedence when
+// present and keep Comment independent; comment/label fallbacks serve legacy
+// files and grafcet.io imports.
 function condOf(t: { data?: Record<string, any> } | undefined): Cond | null {
+  const rows = Array.isArray(t?.data?.conditions) ? t!.data!.conditions : [];
+  const structured = conditionsToText(rows).trim();
   const comment = String(t?.data?.comment ?? '').trim();
-  return parseCondition(comment || String(t?.data?.label ?? ''));
+  return parseCondition(structured || comment || String(t?.data?.label ?? ''));
 }
 
 export function compileDiagram(file: GrafcetFile): CompiledDiagram {
@@ -226,26 +230,32 @@ export function compileDiagram(file: GrafcetFile): CompiledDiagram {
     });
   }
 
-  // Actions: owner = the step feeding them (an action-source chain resolves
-  // through to the last step, same rule the tidy layout uses).
+  // Actions: owner = the step feeding them. A direct step edge wins; otherwise
+  // an action-source chain resolves through to the upstream owning step.
+  const actionOwner = (id: string, seen = new Set<string>()): string | null => {
+    if (seen.has(id)) return null;
+    seen.add(id);
+    const incoming = inEdges.get(id) || [];
+    for (const e of incoming) {
+      const s = byId.get(e.source);
+      if (s && isStepType(s.type)) return s.id;
+    }
+    for (const e of incoming) {
+      const s = byId.get(e.source);
+      if (!s || !isActionType(s.type)) continue;
+      const owner = actionOwner(s.id, seen);
+      if (owner) return owner;
+    }
+    return null;
+  };
   const actions: CompiledAction[] = [];
   for (const n of nodes) {
     if (!isActionType(n.type)) continue;
-    const ownerEdge = (inEdges.get(n.id) || []).find((e) => {
-      const s = byId.get(e.source);
-      return s && isStepType(s.type);
-    });
-    let owner = ownerEdge ? ownerEdge.source : null;
-    if (!owner) {
-      // chained from another action: follow back to the first step
-      const chainOwner = inputsOf(n.id).find((id) => isStepType(byId.get(id)?.type || ''));
-      owner = chainOwner || null;
-    }
     actions.push({
       id: n.id,
       node: n,
       kind: String(n.data?.actionType || 'continuous'),
-      owner,
+      owner: actionOwner(n.id),
       timeS: parseActionTime(String(n.data?.time ?? '')),
       cond: parseCondition(String(n.data?.condition ?? '')),
     });

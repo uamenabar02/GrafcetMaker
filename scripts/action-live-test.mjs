@@ -1,7 +1,11 @@
 // Live CDP test (unpackaged Electron): structured Action rows drive live values
-// according to the action type. Seeds step 10 owning a continuous action
-// (PP1=1, B1=1) and a pulse action (P1=1): on activation all show 1; next tick
-// the pulse clears while continuous stays 1; manual edits still override.
+// according to the action type. Seeds step 10 owning:
+//   - continuous action (PP1=1, B1=1) and pulse action (P1=1)
+//   - limited action (L1=1, 2 s) and delayed action (D1=1, 2 s)
+//   - a pulse action chained from the continuous action (Q1=1)
+// On activation continuous/limited/pulses show 1 and delayed shows 0; pulses
+// clear next tick; after 2 s real time limited restores and delayed applies;
+// manual edits still override.
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -42,6 +46,9 @@ writeFileSync(
           { name: 'PP1', description: 'Start', address: '%I0.0', kind: 'input', dataType: 'Bool' },
           { name: 'B1', description: 'Presence', address: '%I0.1', kind: 'input', dataType: 'Bool' },
           { name: 'P1', description: 'Pulse output', address: '%Q0.0', kind: 'output', dataType: 'Bool' },
+          { name: 'L1', description: 'Limited output', address: '%Q0.1', kind: 'output', dataType: 'Bool' },
+          { name: 'D1', description: 'Delayed output', address: '%Q0.2', kind: 'output', dataType: 'Bool' },
+          { name: 'Q1', description: 'Chained pulse output', address: '%Q0.3', kind: 'output', dataType: 'Bool' },
         ],
       },
       nodes: [
@@ -77,6 +84,44 @@ writeFileSync(
           width: 220,
           height: 92,
         },
+        {
+          id: 'a3',
+          type: 'action',
+          position: { x: 620, y: 560 },
+          data: {
+            label: 'LIMITED OUT',
+            actionType: 'limited',
+            time: '2s',
+            actions: [{ symbol: 'L1', state: '1' }],
+          },
+          width: 220,
+          height: 92,
+        },
+        {
+          id: 'a4',
+          type: 'action',
+          position: { x: 620, y: 690 },
+          data: {
+            label: 'DELAYED OUT',
+            actionType: 'delayed',
+            time: '2s',
+            actions: [{ symbol: 'D1', state: '1' }],
+          },
+          width: 220,
+          height: 92,
+        },
+        {
+          id: 'a5',
+          type: 'action',
+          position: { x: 860, y: 290 },
+          data: {
+            label: 'SET Q1',
+            actionType: 'pulse',
+            actions: [{ symbol: 'Q1', state: '1' }],
+          },
+          width: 220,
+          height: 92,
+        },
       ],
       edges: [
         { id: 'e1', source: 's0', sourceHandle: 'bottom', target: 't0', targetHandle: 'top', type: 'grafcet' },
@@ -85,6 +130,9 @@ writeFileSync(
         { id: 'e4', source: 't1', sourceHandle: 'bottom', target: 's2', targetHandle: 'top', type: 'grafcet' },
         { id: 'e5', source: 's1', sourceHandle: 'right', target: 'a1', targetHandle: 'left', type: 'grafcet' },
         { id: 'e6', source: 's1', sourceHandle: 'right', target: 'a2', targetHandle: 'left', type: 'grafcet' },
+        { id: 'e7', source: 's1', sourceHandle: 'right', target: 'a3', targetHandle: 'left', type: 'grafcet' },
+        { id: 'e8', source: 's1', sourceHandle: 'right', target: 'a4', targetHandle: 'left', type: 'grafcet' },
+        { id: 'e9', source: 'a1', sourceHandle: 'right', target: 'a5', targetHandle: 'left', type: 'grafcet' },
       ],
     },
     null,
@@ -94,7 +142,16 @@ writeFileSync(
 
 const child = spawn(
   ELECTRON,
-  [ROOT, `--user-data-dir=${profile}`, `--remote-debugging-port=${PORT}`],
+  [
+    ROOT,
+    `--user-data-dir=${profile}`,
+    `--remote-debugging-port=${PORT}`,
+    // The real-time loop check needs Chromium to keep ticking while CDP drives
+    // the page (hidden/occluded windows throttle timers to ~1/s).
+    '--disable-background-timer-throttling',
+    '--disable-backgrounding-occluded-windows',
+    '--disable-renderer-backgrounding',
+  ],
   {
     env: {
       ...process.env,
@@ -189,6 +246,12 @@ try {
     cdp.evaluate(
       `document.querySelector('.symbols-dock .sim-toggle[title="${name}"]')?.textContent?.trim() || ''`,
     );
+  const ALL = ['PP1', 'B1', 'P1', 'L1', 'D1', 'Q1'];
+  const liveSnapshot = async (names = ALL) => {
+    const vals = await Promise.all(names.map((n) => liveText(n)));
+    return Object.fromEntries(names.map((n, i) => [n, vals[i]]));
+  };
+  const fmt = (s) => ALL.map((n) => `${n}=${s[n]}`).join(' ');
 
   // Enter simulation: the action rows themselves make PP1/B1 live controls,
   // even though no transition condition mentions them.
@@ -198,67 +261,128 @@ try {
     pp1: !!document.querySelector('.symbols-dock .sim-live-cell .sim-toggle[title="PP1"]'),
     b1: !!document.querySelector('.symbols-dock .sim-live-cell .sim-toggle[title="B1"]'),
     p1: !!document.querySelector('.symbols-dock .sim-live-cell .sim-toggle[title="P1"]'),
+    l1: !!document.querySelector('.symbols-dock .sim-live-cell .sim-toggle[title="L1"]'),
+    d1: !!document.querySelector('.symbols-dock .sim-live-cell .sim-toggle[title="D1"]'),
+    q1: !!document.querySelector('.symbols-dock .sim-live-cell .sim-toggle[title="Q1"]'),
   }))()`);
-  check('action-row symbols get live controls', controls.pp1 && controls.b1 && controls.p1, JSON.stringify(controls));
+  check(
+    'action-row symbols get live controls',
+    Object.values(controls).every(Boolean),
+    JSON.stringify(controls),
+  );
+  const startSnap = await liveSnapshot();
   check(
     'live values start at 0 before the action activates',
-    (await liveText('PP1')) === '0' && (await liveText('B1')) === '0' && (await liveText('P1')) === '0',
-    `PP1=${await liveText('PP1')} B1=${await liveText('B1')} P1=${await liveText('P1')}`,
+    ALL.every((n) => startSnap[n] === '0'),
+    fmt(startSnap),
   );
 
-  // Step into step 10: continuous action PP1/B1 = 1; pulse action P1 = 1.
+  // Step into step 10: continuous PP1/B1=1, pulses P1/Q1=1, limited L1=1,
+  // delayed D1 still 0 (not yet applied).
   await click(cdp, '.sim-bar .sim-btn:nth-of-type(2)');
   await sleep(450);
   const active = await cdp.evaluate(
     `document.querySelector('.gm-sim-active .gm-node-text')?.textContent?.trim() || ''`,
   );
-  const pp1Driven = await liveText('PP1');
-  const b1Driven = await liveText('B1');
-  const p1Driven = await liveText('P1');
+  const activated = await liveSnapshot();
   check('step 10 is active', active === '10', active);
   check(
-    'active continuous action writes PP1=1, B1=1 and pulse writes P1=1',
-    pp1Driven === '1' && b1Driven === '1' && p1Driven === '1',
-    `PP1=${pp1Driven} B1=${b1Driven} P1=${p1Driven}`,
+    'activation drives continuous, both pulses and limited; delayed starts unchanged',
+    activated.PP1 === '1' &&
+      activated.B1 === '1' &&
+      activated.P1 === '1' &&
+      activated.Q1 === '1' &&
+      activated.L1 === '1' &&
+      activated.D1 === '0',
+    fmt(activated),
   );
 
   // Manual edit while the action is active must still work.
   await click(cdp, '.symbols-dock .sim-toggle[title="PP1"]');
   await sleep(250);
-  const pp1Manual = await liveText('PP1');
-  const b1Still = await liveText('B1');
-  const p1PreTick = await liveText('P1');
+  const manualSnap = await liveSnapshot();
   check(
     'manual edit overrides the live value (PP1 1→0)',
-    pp1Manual === '0' && b1Still === '1' && p1PreTick === '1',
-    `PP1=${pp1Manual} B1=${b1Still} P1=${p1PreTick}`,
+    manualSnap.PP1 === '0' &&
+      manualSnap.B1 === '1' &&
+      manualSnap.P1 === '1' &&
+      manualSnap.Q1 === '1',
+    fmt(manualSnap),
   );
 
-  // Next tick: manual override persists; pulse drops to 0; continuous stays 1.
+  // Next tick: manual override persists; pulses drop to 0; continuous and
+  // limited stay 1; delayed still 0 after only 0.1 s.
   await click(cdp, '.sim-bar .sim-btn:nth-of-type(2)');
   await sleep(350);
-  const pp1AfterTick = await liveText('PP1');
-  const b1AfterTick = await liveText('B1');
-  const p1AfterTick = await liveText('P1');
+  const tickedSnap = await liveSnapshot();
   check(
     'manual override persists while the continuous action output is unchanged',
-    pp1AfterTick === '0' && b1AfterTick === '1',
-    `PP1=${pp1AfterTick} B1=${b1AfterTick}`,
+    tickedSnap.PP1 === '0' && tickedSnap.B1 === '1' && tickedSnap.L1 === '1' && tickedSnap.D1 === '0',
+    fmt(tickedSnap),
   );
-  check('pulse live value clears on the next tick', p1AfterTick === '0', `P1=${p1AfterTick}`);
+  check(
+    'pulse live values clear on the next tick (direct and chained)',
+    tickedSnap.P1 === '0' && tickedSnap.Q1 === '0',
+    `P1=${tickedSnap.P1} Q1=${tickedSnap.Q1}`,
+  );
 
-  // Reset and step again: actions re-drive PP1=1 (continuous) and P1=1 (pulse).
+  // Reset and step again: actions re-drive PP1/P1/Q1/L1=1 and D1=0.
   await click(cdp, '.sim-bar .sim-btn:nth-of-type(3)');
   await sleep(300);
   await click(cdp, '.sim-bar .sim-btn:nth-of-type(2)');
   await sleep(400);
-  const pp1ResetDriven = await liveText('PP1');
-  const p1ResetDriven = await liveText('P1');
+  const resetDriven = await liveSnapshot();
   check(
-    're-activated actions write PP1=1 and P1=1 again',
-    pp1ResetDriven === '1' && p1ResetDriven === '1',
-    `PP1=${pp1ResetDriven} P1=${p1ResetDriven}`,
+    're-activated actions write PP1=1, P1=1, Q1=1 and L1=1 again',
+    resetDriven.PP1 === '1' &&
+      resetDriven.P1 === '1' &&
+      resetDriven.Q1 === '1' &&
+      resetDriven.L1 === '1' &&
+      resetDriven.D1 === '0',
+    fmt(resetDriven),
   );
+
+  // Run in real time: pulse is visible for one tick; at 1× the 2 s limited
+  // timer restores and the 2 s delayed timer applies after ~2 real seconds.
+  await click(cdp, '.sim-bar .sim-btn:nth-of-type(3)');
+  await sleep(350);
+  await cdp.evaluate(`(() => {
+    window.__gmSeen = { P1: false, Q1: false };
+    clearInterval(window.__gmPulseWatch);
+    window.__gmPulseWatch = setInterval(() => {
+      for (const name of ['P1', 'Q1']) {
+        const txt = document.querySelector('.symbols-dock .sim-toggle[title="' + name + '"]')?.textContent?.trim();
+        if (txt === '1') window.__gmSeen[name] = true;
+      }
+    }, 15);
+    return true;
+  })()`);
+  await click(cdp, '.sim-bar .sim-btn:nth-of-type(1)'); // Start
+  const runStart = Date.now();
+  await sleep(550);
+  const seen = await cdp.evaluate(`(() => { clearInterval(window.__gmPulseWatch); return window.__gmSeen; })()`);
+  const runningPulses = await liveSnapshot();
+  check(
+    'pulses are visibly driven during real-time run and clear afterward',
+    !!seen?.P1 && !!seen?.Q1 && runningPulses.P1 === '0' && runningPulses.Q1 === '0',
+    `seen=${JSON.stringify(seen)} P1=${runningPulses.P1} Q1=${runningPulses.Q1}`,
+  );
+  await sleep(Math.max(0, 1050 - (Date.now() - runStart)));
+  const before2s = await liveSnapshot();
+  check(
+    'at ~1 s the 2 s limited is still on and delayed still off',
+    before2s.L1 === '1' && before2s.D1 === '0',
+    `t=${Date.now() - runStart}ms ${fmt(before2s)}`,
+  );
+  await sleep(Math.max(0, 2700 - (Date.now() - runStart)));
+  const after2s = await liveSnapshot();
+  check(
+    'after ~2.7 s real time limited restored (0) and delayed applied (1)',
+    after2s.L1 === '0' && after2s.D1 === '1',
+    `t=${Date.now() - runStart}ms ${fmt(after2s)}`,
+  );
+  await click(cdp, '.sim-bar .sim-btn:nth-of-type(1)'); // Stop
+  await sleep(250);
 
   await click(cdp, '.sim-bar .sim-exit');
   await sleep(350);

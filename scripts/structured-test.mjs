@@ -1,8 +1,8 @@
 // Live CDP test (unpackaged Electron) for the structured Symbol/State sections:
 //  - transition/action element panel has a collapsible section (chevron)
-//  - condition rows generate data.comment; action rows stay in data.actions
-//  - action name/label remains an independent description when rows change
-//  - generated transition condition drives the simulator
+//  - condition rows stay in data.conditions; Comment text stays independent
+//  - action rows stay in data.actions; action name/label stays independent
+//  - structured transition conditions drive the simulator (not Comment)
 //  - save indicator clears the open I/O dock
 //  - symbol table shows addresses without ×N usage badges
 import { spawn, spawnSync } from 'node:child_process';
@@ -233,7 +233,8 @@ try {
   const reopened = await cdp.evaluate(`!!document.querySelector('.node-editor .ne-struct-body')`);
   check('condition section collapses and re-expands', openStart && collapsed && reopened, `start=${openStart} collapsed=${collapsed} reopened=${reopened}`);
 
-  // 3) add two condition rows: PP1 = 1 OR C2 = 1
+  // 3) Comment stays independent while adding two condition rows: PP1 = 1 OR C2 = 1
+  await typeInto(cdp, '.node-editor .ne-row input.ne-input', 0, 'C2 = 0', { replace: true });
   await click(cdp, '.node-editor .ne-add-row');
   await sleep(250);
   await typeInto(cdp, '.node-editor .ne-struct-row .ne-sym', 0, 'PP1');
@@ -250,8 +251,16 @@ try {
     return true;
   })()`);
   await sleep(400);
+  const commentState = await cdp.evaluate(`(() => {
+    const inp = document.querySelector('.node-editor .ne-row input.ne-input');
+    return { value: inp?.value || '', readOnly: !!inp?.readOnly };
+  })()`);
   const commentText = await cdp.evaluate(`document.querySelector('.gm-transition-comment')?.textContent?.trim() || ''`);
-  check('transition rows generate canvas condition text', commentText === 'PP1 = 1 OR C2 = 1', commentText);
+  check(
+    'condition rows leave Comment text independent and editable',
+    commentState.value === 'C2 = 0' && !commentState.readOnly && commentText === 'C2 = 0',
+    `input="${commentState.value}" readOnly=${commentState.readOnly} canvas="${commentText}"`,
+  );
   const rowCountBadge = await cdp.evaluate(`document.querySelector('.node-editor .ne-struct-count')?.textContent?.trim() || ''`);
   check('condition section shows row count badge', rowCountBadge === '2', rowCountBadge);
 
@@ -282,7 +291,7 @@ try {
       const t1 = raw.nodes?.find((n) => n.id === 't1');
       const a1 = raw.nodes?.find((n) => n.id === 'a1');
       if (
-        t1?.data?.comment === 'PP1 = 1 OR C2 = 1' &&
+        t1?.data?.comment === 'C2 = 0' &&
         a1?.data?.label === 'CERRAR PINZA' &&
         a1?.data?.actions?.[0]?.symbol === 'MOTOR' &&
         a1?.data?.actions?.[0]?.state === 'OPEN'
@@ -294,15 +303,16 @@ try {
     await sleep(500);
   }
   check(
-    'structured rows + action name saved to diagram file',
+    'structured rows, independent comment and action name saved to diagram file',
     !!saved &&
       Array.isArray(saved.t1.data.conditions) &&
       saved.t1.data.conditions.length === 2 &&
       saved.t1.data.conditions[1].op === 'OR' &&
+      saved.t1.data.comment === 'C2 = 0' &&
       Array.isArray(saved.a1.data.actions) &&
       saved.a1.data.actions[0]?.symbol === 'MOTOR' &&
       saved.a1.data.actions[0]?.state === 'OPEN',
-    saved ? JSON.stringify({ cond: saved.t1.data.conditions, label: saved.a1.data.label, act: saved.a1.data.actions }) : 'not saved',
+    saved ? JSON.stringify({ cond: saved.t1.data.conditions, comment: saved.t1.data.comment, label: saved.a1.data.label, act: saved.a1.data.actions }) : 'not saved',
   );
 
   // 6) deleting the row from Actions must NOT delete the action name
@@ -317,7 +327,8 @@ try {
     `input="${afterDelName}" canvas="${afterDelLabel}" rows=${rowsLeft}`,
   );
 
-  // 7) simulator uses the generated condition: PP1=0, C2=1 → OR fires → step 10
+  // 7) simulator uses the structured conditions (PP1=1 OR C2=1), not Comment ("C2 = 0"):
+  //    PP1=0, C2=1 → structured OR fires → step 10 even though Comment is false
   await click(cdp, '.sim-enter-btn');
   await sleep(700);
   const active0 = await cdp.evaluate(`document.querySelector('.gm-sim-active .gm-node-text')?.textContent?.trim() || ''`);
@@ -342,7 +353,7 @@ try {
   await click(cdp, '.sim-bar .sim-btn:nth-of-type(2)');
   await sleep(500);
   const active1 = await cdp.evaluate(`document.querySelector('.gm-sim-active .gm-node-text')?.textContent?.trim() || ''`);
-  check('generated OR condition advances simulation to step 10', active1 === '10', active1);
+  check('structured condition rows advance simulation (Comment text ignored)', active1 === '10', active1);
   await click(cdp, '.sim-bar .sim-exit');
   await sleep(400);
 

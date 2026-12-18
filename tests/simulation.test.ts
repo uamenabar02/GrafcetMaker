@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { compileDiagram, createInitialState, runTicks, tick } from '../src/simulation/engine';
 import { collectInputs, evalCond, parseCondition } from '../src/simulation/conditions';
-import { TICK_SECONDS, type SimInputs } from '../src/simulation/state';
+import { TICK_SECONDS, simTickIntervalMs, type SimInputs } from '../src/simulation/state';
 import {
   andJoin,
   andSplit,
@@ -126,6 +126,21 @@ describe('collectInputs (input panel auto-generation)', () => {
   });
   it('empty conditions contribute nothing', () => {
     expect(collectInputs(null).size).toBe(0);
+  });
+});
+
+describe('simulation run clock', () => {
+  it('ticks every TICK_SECONDS of real time at 1× and scales with speed', () => {
+    expect(simTickIntervalMs(1)).toBe(TICK_SECONDS * 1000); // 0.1 s sim per 100 ms real
+    expect(simTickIntervalMs(2)).toBe(50);
+    expect(simTickIntervalMs(0.5)).toBe(200);
+    expect(simTickIntervalMs(5)).toBe(20);
+  });
+
+  it('a 2 s timer takes 20 ticks at 1×', () => {
+    const ticksFor2s = Math.round(2 / TICK_SECONDS);
+    expect(ticksFor2s).toBe(20);
+    expect((ticksFor2s * simTickIntervalMs(1)) / 1000).toBeCloseTo(2, 6);
   });
 });
 

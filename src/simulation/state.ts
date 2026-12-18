@@ -38,6 +38,13 @@ export const emptyInputs = (): SimInputs => ({});
 /** Seconds advanced per tick at 1× speed (PLC-like scan granularity). */
 export const TICK_SECONDS = 0.1;
 
+/** Real-time milliseconds between simulation ticks at a speed multiplier.
+ *  Each tick advances TICK_SECONDS, so 1× advances simulated time in real time. */
+export function simTickIntervalMs(speed: number): number {
+  const s = Number.isFinite(speed) && speed > 0 ? speed : 1;
+  return Math.max(16, (TICK_SECONDS * 1000) / s);
+}
+
 export function makeActionState(kind: string): ActionState {
   return { kind, on: false, elapsed: 0, latched: false };
 }

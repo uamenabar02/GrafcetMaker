@@ -137,4 +137,66 @@ describe('structured rows in diagrams', () => {
     st = tick(st, compiled, { PP1: 0, C2: 1 }, TICK_SECONDS);
     expect([...st.activeSteps]).toEqual(['s1']);
   });
+
+  it('compiled transition evaluates structured condition rows independently of comment', () => {
+    const file: any = {
+      version: '1.0',
+      createdWith: 'GrafcetMaker',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      counter: 3,
+      nodes: [
+        { id: 's0', type: 'initialStep', position: { x: 0, y: 0 }, data: { label: '0' } },
+        {
+          id: 't1',
+          type: 'transition',
+          position: { x: 0, y: 100 },
+          data: {
+            label: '10',
+            comment: 'C2 = 1', // free-text comment differs from the structured logic
+            conditions: [{ symbol: 'PP1', state: '1', op: 'AND' }],
+          },
+        },
+        { id: 's1', type: 'step', position: { x: 0, y: 200 }, data: { label: '10' } },
+      ],
+      edges: [
+        { id: 'e1', source: 's0', target: 't1', sourceHandle: 'bottom', targetHandle: 'top' },
+        { id: 'e2', source: 't1', target: 's1', sourceHandle: 'bottom', targetHandle: 'top' },
+      ],
+    };
+    const compiled = compileDiagram(file);
+    let st = createInitialState(compiled);
+    st = tick(st, compiled, { PP1: 0, C2: 1 }, TICK_SECONDS);
+    expect([...st.activeSteps]).toEqual(['s0']);
+    st = tick(st, compiled, { PP1: 1, C2: 0 }, TICK_SECONDS);
+    expect([...st.activeSteps]).toEqual(['s1']);
+  });
+
+  it('compiled transition falls back to comment when structured rows are empty', () => {
+    const file: any = {
+      version: '1.0',
+      createdWith: 'GrafcetMaker',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      counter: 3,
+      nodes: [
+        { id: 's0', type: 'initialStep', position: { x: 0, y: 0 }, data: { label: '0' } },
+        {
+          id: 't1',
+          type: 'transition',
+          position: { x: 0, y: 100 },
+          data: { label: '10', comment: 'C2 = 1', conditions: [{ symbol: '', state: '1' }] },
+        },
+        { id: 's1', type: 'step', position: { x: 0, y: 200 }, data: { label: '10' } },
+      ],
+      edges: [
+        { id: 'e1', source: 's0', target: 't1', sourceHandle: 'bottom', targetHandle: 'top' },
+        { id: 'e2', source: 't1', target: 's1', sourceHandle: 'bottom', targetHandle: 'top' },
+      ],
+    };
+    const compiled = compileDiagram(file);
+    let st = createInitialState(compiled);
+    st = tick(st, compiled, { C2: 0 }, TICK_SECONDS);
+    expect([...st.activeSteps]).toEqual(['s0']);
+    st = tick(st, compiled, { C2: 1 }, TICK_SECONDS);
+    expect([...st.activeSteps]).toEqual(['s1']);
+  });
 });

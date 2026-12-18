@@ -1,10 +1,10 @@
 // Structured condition/action rows for transitions and actions.
 //
 // A transition can carry `conditions: ConditionRow[]` and an action can carry
-// `actions: ActionRow[]`. The editor renders them as Symbol + State rows and
-// writes the generated human-readable text into the existing `comment` /
-// `label` fields so the canvas, exports and simulator keep reading the same
-// fields as before. Rows are optional — legacy files are untouched.
+// `actions: ActionRow[]`. The editor renders them as Symbol + State rows in
+// their own section; Comment (`data.comment`) and action name (`data.label`)
+// stay independent fields. The simulator evaluates transition rows directly
+// and actions drive live values from their rows. Legacy files are untouched.
 
 export type ConditionOp = 'AND' | 'OR';
 

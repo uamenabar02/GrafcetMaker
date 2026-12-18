@@ -305,4 +305,72 @@ describe('action row live values', () => {
     expect(trace[3].live).toEqual({ PP1: 0 }); // reset stays latched
     expect([...state.activeSteps]).toEqual(['s3']);
   });
+
+  it('2 second limited/delayed timers hold their configured duration', () => {
+    const limited = runLive(actionDiagram('limited', { time: '2' }), {}, 23);
+    expect(limited.trace[0].live).toEqual({ PP1: 1 });
+    expect(limited.trace[19].live).toEqual({ PP1: 1 }); // 1.9 s
+    expect(limited.trace[20].live).toEqual({}); // 2.0 s restored
+    expect(limited.trace[22].live).toEqual({});
+
+    const delayed = runLive(actionDiagram('delayed', { time: '2s' }), {}, 23);
+    expect(delayed.trace[0].live).toEqual({});
+    expect(delayed.trace[19].live).toEqual({}); // 1.9 s
+    expect(delayed.trace[20].live).toEqual({ PP1: 1 }); // 2.0 s applied
+    expect(delayed.trace[22].live).toEqual({ PP1: 1 });
+  });
+
+  it('chained actions resolve their owner step through the action chain', () => {
+    const file = {
+      version: '1.0',
+      meta: { title: 'CHAINED ACTION', tags: [] },
+      nodes: [
+        step('s0', '0', 100, 'initialStep'),
+        transition('t0', 180),
+        step('s1', '10', 280),
+        transition('t1', 380, 'B1'),
+        step('s2', '20', 480),
+        {
+          id: 'a1',
+          type: 'action',
+          position: { x: 620, y: 280 },
+          data: {
+            label: 'WAIT PP1',
+            actionType: 'continuous',
+            actions: [{ symbol: 'PP1', state: '1' }],
+          },
+          width: 220,
+          height: 92,
+        },
+        {
+          id: 'a2',
+          type: 'action',
+          position: { x: 860, y: 280 },
+          data: {
+            label: 'SET Q1',
+            actionType: 'pulse',
+            actions: [{ symbol: 'Q1', state: '1' }],
+          },
+          width: 220,
+          height: 92,
+        },
+      ],
+      edges: [
+        edge('e0', 's0', 't0'),
+        edge('e1', 't0', 's1'),
+        edge('e2', 's1', 't1'),
+        edge('e3', 't1', 's2'),
+        actionEdge('e4', 's1', 'a1'),
+        actionEdge('e5', 'a1', 'a2'),
+      ],
+    };
+    const compiled = compileDiagram(file as any);
+    expect(compiled.actions.find((a) => a.id === 'a2')?.owner).toBe('s1');
+    let state = createInitialState(compiled);
+    state = tick(state, compiled, {}, TICK_SECONDS); // enters step 10
+    expect([...state.activeSteps]).toEqual(['s1']);
+    expect(activeActionOutputs(compiled.actions, state)).toEqual({ PP1: 1, Q1: 1 });
+    state = tick(state, compiled, {}, TICK_SECONDS);
+    expect(activeActionOutputs(compiled.actions, state)).toEqual({ PP1: 1 });
+  });
 });
