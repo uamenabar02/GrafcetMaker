@@ -2,15 +2,15 @@
 // tick, evaluate each action's output. IEC 60848 semantics, simplified:
 //   continuous  — on while the owning step is active
 //   pulse       — on for exactly one tick, on the step's rising edge
-//   set         — latches when the step activates; stays until a reset clears it
-//   reset       — latches when the step deactivates; clears an older set on the
-//                 same symbol
+//   set         — stored on activation: commits its row value once, then stops
+//   reset       — stored on deactivation: commits its row value once, then stops
 //   delayed     — on N seconds after the step becomes active; ends with the step
 //   limited     — on while the step is active, but off again after N seconds
 //   conditional — on while the step is active AND the extra condition holds
 //
-// Stored assignments (set/reset) are resolution-ordered: the latest trigger
-// clears an older stored assignment on the same symbol.
+// Stored actions (set/reset) write their row values into a persistent store on
+// the trigger edge. The value stays for the rest of the simulation (the latest
+// write wins) but the action itself is never left active assigning it.
 //
 // Conflicts are not resolved: any output label driven by active actions with
 // different owning steps is reported (the UI paints it red).
@@ -29,8 +29,10 @@ export interface CompiledAction {
 
 export interface ActionEvalResult {
   /** next per-action state keyed by action id */
-  next: Map<string, { on: boolean; elapsed: number; latched: boolean }>;
+  next: Map<string, { on: boolean; elapsed: number }>;
   conflicts: string[];
+  /** Values written to the persistent store by set/reset actions this tick. */
+  storedWrites: SimInputs;
 }
 
 /** "5s", "T#5s", "500ms", "5min", "2 MIN" → seconds (0 when unparseable). */
@@ -60,16 +62,7 @@ export function actionRowValue(raw: unknown): number | undefined {
   return 1;
 }
 
-/** Symbols assigned by an action's structured rows (uppercase, unique). */
-function actionRowSymbols(a: CompiledAction): string[] {
-  const rows = Array.isArray(a.node?.data?.actions) ? a.node.data.actions : [];
-  const out = new Set<string>();
-  for (const row of rows) {
-    const name = String(row?.symbol ?? '').trim().toUpperCase();
-    if (name) out.add(name);
-  }
-  return [...out];
-}
+
 
 /** Live values driven by currently active structured Action rows.
  *  Each action's `data.actions` entries assign `symbol = state`; later active
@@ -89,6 +82,15 @@ export function activeActionOutputs(actions: CompiledAction[], state: SimState |
     }
   }
   return out;
+}
+
+/** Values the simulation is currently driving for each symbol: persistent stored
+ *  (set/reset) writes underneath, active action outputs on top. Active outputs win
+ *  when both target the same symbol; manual overrides (applied later by
+ *  effectiveSimInputs) win over everything. */
+export function drivenSimValues(actions: CompiledAction[], state: SimState | null): SimInputs {
+  if (!state) return {};
+  return { ...state.stored, ...activeActionOutputs(actions, state) };
 }
 
 /** Effective live inputs for the simulator: active action assignments overlay
@@ -111,14 +113,14 @@ export function evaluateActions(
   compiled: CompiledAction[],
   prevActive: Set<string>,
   nextActive: Set<string>,
-  state: Map<string, { on: boolean; elapsed: number; latched: boolean }>,
+  state: Map<string, { on: boolean; elapsed: number }>,
   inputs: SimInputs,
   dt: number,
 ): ActionEvalResult {
-  const next = new Map<string, { on: boolean; elapsed: number; latched: boolean }>();
-  const triggeredStored: string[] = [];
+  const next = new Map<string, { on: boolean; elapsed: number }>();
+  const storedWrites: SimInputs = {};
   for (const a of compiled) {
-    const prev = state.get(a.id) || { on: false, elapsed: 0, latched: false };
+    const prev = state.get(a.id) || { on: false, elapsed: 0 };
     const isActive = a.owner ? nextActive.has(a.owner) : false;
     const wasActive = a.owner ? prevActive.has(a.owner) : false;
     const rising = isActive && !wasActive;
@@ -126,7 +128,6 @@ export function evaluateActions(
 
     let on = false;
     let elapsed = prev.elapsed;
-    let latched = prev.latched;
 
     if (!isActive) {
       elapsed = 0;
@@ -142,19 +143,12 @@ export function evaluateActions(
         on = rising;
         break;
       case 'set':
-        if (rising) {
-          latched = true;
-          triggeredStored.push(a.id);
-        }
-        on = latched;
+        // Stored on activation: commit the value once, then stop assigning.
+        on = rising;
         break;
       case 'reset':
-        // Stored on step deactivation (IEC 60848 "memorizada a la desactivación").
-        if (falling) {
-          latched = true;
-          triggeredStored.push(a.id);
-        }
-        on = latched;
+        // Stored on deactivation: commit the value once, then stop assigning.
+        on = falling;
         break;
       case 'delayed':
         on = isActive && elapsed >= a.timeS;
@@ -170,31 +164,20 @@ export function evaluateActions(
         on = isActive;
         break;
     }
-    next.set(a.id, { on, elapsed, latched });
-  }
 
-  // Stored assignments (set on activation / reset on deactivation): the latest
-  // trigger clears an older stored assignment on a shared symbol. If several
-  // trigger on the same tick, later document order wins.
-  for (const id of triggeredStored) {
-    const a = compiled.find((x) => x.id === id);
-    if (!a) continue;
-    const syms = new Set(actionRowSymbols(a));
-    if (!syms.size) continue;
-    for (const b of compiled) {
-      if (b.id === id || (b.kind !== 'set' && b.kind !== 'reset')) continue;
-      const st = next.get(b.id);
-      if (!st?.latched) continue;
-      if (actionRowSymbols(b).some((s) => syms.has(s))) {
-        st.latched = false;
-        st.on = false;
+    // A stored action commits its row values to the persistent store on its
+    // trigger edge. Later writes overwrite earlier ones on the same symbol.
+    if ((a.kind === 'set' && rising) || (a.kind === 'reset' && falling)) {
+      const rows = Array.isArray(a.node?.data?.actions) ? a.node.data.actions : [];
+      for (const row of rows) {
+        const name = String(row?.symbol ?? '').trim().toUpperCase();
+        if (!name) continue;
+        const value = actionRowValue(row?.state);
+        if (value !== undefined) storedWrites[name] = value;
       }
     }
-    const own = next.get(id);
-    if (own) {
-      own.latched = true;
-      own.on = true;
-    }
+
+    next.set(a.id, { on, elapsed });
   }
 
   // Conflict detection: same output label, different owners, both on.
@@ -211,5 +194,5 @@ export function evaluateActions(
     const owners = new Set(group.map((g) => g.owner));
     if (group.length > 1 && owners.size > 1) conflicts.push(...group.map((g) => g.id));
   }
-  return { next, conflicts };
+  return { next, conflicts, storedWrites };
 }

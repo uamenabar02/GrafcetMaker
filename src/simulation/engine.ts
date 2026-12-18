@@ -275,6 +275,7 @@ export function createInitialState(compiled: CompiledDiagram): SimState {
     joinArrivals: new Map(),
     clock: 0,
     conflicts: [],
+    stored: {},
   };
 }
 
@@ -352,7 +353,7 @@ export function tick(
     compiled.actions,
     prevForActions,
     next,
-    new Map([...state.actions].map(([k, v]) => [k, { on: v.on, elapsed: v.elapsed, latched: v.latched }])),
+    new Map([...state.actions].map(([k, v]) => [k, { on: v.on, elapsed: v.elapsed }])),
     inputs,
     dt,
   );
@@ -366,8 +367,9 @@ export function tick(
     const base = nextActions.get(id)!;
     base.on = v.on;
     base.elapsed = v.elapsed;
-    base.latched = v.latched;
   }
+  // Stored (set/reset) writes persist; a later write overwrites the same symbol.
+  const stored = { ...state.stored, ...ae.storedWrites };
 
   return {
     activeSteps: next,
@@ -375,6 +377,7 @@ export function tick(
     joinArrivals: arrivals,
     clock: state.clock + dt,
     conflicts: ae.conflicts,
+    stored,
   };
 }
 

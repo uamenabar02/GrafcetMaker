@@ -6,7 +6,6 @@ export interface ActionState {
   kind: string; // actionType: continuous | pulse | set | reset | delayed | limited | conditional
   on: boolean; // current output value (0/1)
   elapsed: number; // seconds since the owning step became active
-  latched: boolean; // set/reset memory: once true stays true until a reset fires
 }
 
 export interface SimState {
@@ -20,6 +19,8 @@ export interface SimState {
   clock: number;
   /** Action node ids driving conflicting outputs (same output, different owners). */
   conflicts: string[];
+  /** Values written by stored (set/reset) actions; they persist across ticks. */
+  stored: Record<string, number>;
 }
 
 /** A live simulation input (variable) that a user can drive. */
@@ -46,7 +47,7 @@ export function simTickIntervalMs(speed: number): number {
 }
 
 export function makeActionState(kind: string): ActionState {
-  return { kind, on: false, elapsed: 0, latched: false };
+  return { kind, on: false, elapsed: 0 };
 }
 
 export function cloneState(s: SimState): SimState {
@@ -56,5 +57,6 @@ export function cloneState(s: SimState): SimState {
     joinArrivals: new Map([...s.joinArrivals].map(([k, v]) => [k, new Set(v)])),
     clock: s.clock,
     conflicts: [...s.conflicts],
+    stored: { ...s.stored },
   };
 }

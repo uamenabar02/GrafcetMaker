@@ -63,7 +63,7 @@ import type { SymbolEntry, VersionEntry } from './domain/model';
 import SimulationPanel from './simulation/SimulationPanel';
 import { compileDiagram, createInitialState, tick, type CompiledDiagram } from './simulation/engine';
 import { collectInputs } from './simulation/conditions';
-import { actionRowValue, activeActionOutputs, effectiveSimInputs } from './simulation/actions';
+import { actionRowValue, drivenSimValues, effectiveSimInputs } from './simulation/actions';
 import { TICK_SECONDS, simTickIntervalMs, type SimInputMeta, type SimInputs, type SimState } from './simulation/state';
 
 type AnyNode = any;
@@ -1511,7 +1511,7 @@ function Shell() {
       simMode && simCompiled && simState
         ? effectiveSimInputs(
             simInputs,
-            activeActionOutputs(simCompiled.actions, simState),
+            drivenSimValues(simCompiled.actions, simState),
             simOverrides,
           )
         : simInputs,
@@ -1526,7 +1526,7 @@ function Shell() {
       setSimInputs(base);
       const outputs =
         simCompiled && simStateRef.current
-          ? activeActionOutputs(simCompiled.actions, simStateRef.current)
+          ? drivenSimValues(simCompiled.actions, simStateRef.current)
           : {};
       const nextOverrides = new Set(simOverridesRef.current);
       if (Object.prototype.hasOwnProperty.call(outputs, key)) nextOverrides.add(key);
@@ -1601,10 +1601,10 @@ function Shell() {
 
   const simTick = useCallback(() => {
     if (!simCompiled || !simStateRef.current) return;
-    const prevOutputs = activeActionOutputs(simCompiled.actions, simStateRef.current);
+    const prevOutputs = drivenSimValues(simCompiled.actions, simStateRef.current);
     const live = effectiveSimInputs(simInputsRef.current, prevOutputs, simOverridesRef.current);
     const next = tick(simStateRef.current, simCompiled, live, TICK_SECONDS);
-    const nextOutputs = activeActionOutputs(simCompiled.actions, next);
+    const nextOutputs = drivenSimValues(simCompiled.actions, next);
     let nextOverrides = simOverridesRef.current;
     let changedOverrides = false;
     const names = new Set([...Object.keys(prevOutputs), ...Object.keys(nextOutputs)]);

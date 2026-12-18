@@ -3,6 +3,7 @@ import { compileDiagram, createInitialState, tick } from '../src/simulation/engi
 import {
   actionRowValue,
   activeActionOutputs,
+  drivenSimValues,
   effectiveSimInputs,
 } from '../src/simulation/actions';
 import { TICK_SECONDS, type SimInputs } from '../src/simulation/state';
@@ -152,11 +153,11 @@ const storedPair = () => ({
 function runLive(file: any, base: SimInputs, n: number) {
   const compiled = compileDiagram(file);
   let state = createInitialState(compiled);
-  let live = effectiveSimInputs(base, activeActionOutputs(compiled.actions, state));
+  let live = effectiveSimInputs(base, drivenSimValues(compiled.actions, state));
   const trace: Array<{ live: SimInputs; outputs: SimInputs; on: boolean }> = [];
   for (let i = 0; i < n; i++) {
     state = tick(state, compiled, live, TICK_SECONDS);
-    const outputs = activeActionOutputs(compiled.actions, state);
+    const outputs = drivenSimValues(compiled.actions, state);
     live = effectiveSimInputs(base, outputs);
     trace.push({ live, outputs, on: !!state.actions.get('a0')?.on });
   }
@@ -278,32 +279,77 @@ describe('action row live values', () => {
     expect(on.trace[1].live).toEqual({ C2: 1, PP1: 1 });
   });
 
-  it('set action latches its live value after activation and keeps it after the step ends', () => {
-    const { trace, state } = runLive(actionDiagram('set'), { B1: 1 }, 2);
-    expect(trace[0].live).toEqual({ B1: 1, PP1: 1 });
-    expect(trace[1].live).toEqual({ B1: 1, PP1: 1 });
+  it('set action writes its value on activation, keeps it, and stops being active', () => {
+    const { trace, state } = runLive(actionDiagram('set'), { B1: 1 }, 3);
+    expect(trace[0].live).toEqual({ B1: 1, PP1: 1 }); // activation writes PP1=1
+    expect(trace[0].on).toBe(true);
+    expect(trace[1].live).toEqual({ B1: 1, PP1: 1 }); // step ends: value persists
+    expect(trace[1].on).toBe(false); // action no longer assigns
+    expect(trace[2].live).toEqual({ B1: 1, PP1: 1 });
     expect([...state.activeSteps]).toEqual(['s2']);
-    expect(trace[1].on).toBe(true);
   });
 
-  it('reset action clears its live value on step deactivation', () => {
+  it('reset action writes its value on deactivation, keeps it, and stops being active', () => {
     const file = actionDiagram('reset', {}, { symbol: 'PP1', state: '0' });
     const base = { B1: 1, PP1: 1 };
-    const { trace, state } = runLive(file, base, 2);
+    const { trace, state } = runLive(file, base, 3);
     expect(trace[0].live).toEqual(base); // step 10 still active: reset not fired yet
     expect([...state.activeSteps]).toEqual(['s2']);
-    expect(trace[1].live).toEqual({ B1: 1, PP1: 0 });
+    expect(trace[1].live).toEqual({ B1: 1, PP1: 0 }); // deactivation writes PP1=0
     expect(trace[1].outputs).toEqual({ PP1: 0 });
     expect(trace[1].on).toBe(true);
+    expect(trace[2].live).toEqual({ B1: 1, PP1: 0 }); // persists: does NOT revert to base PP1=1
+    expect(trace[2].on).toBe(false);
   });
 
-  it('a later reset clears an earlier set latch on the same symbol', () => {
+  it('a later stored write overwrites an earlier one on the same symbol', () => {
     const { trace, state } = runLive(storedPair(), {}, 4);
-    expect(trace[0].live).toEqual({ PP1: 1 }); // step 10 active: set
-    expect(trace[1].live).toEqual({ PP1: 1 }); // step 20 active: set still latched
-    expect(trace[2].live).toEqual({ PP1: 0 }); // leaving step 20: reset clears set
-    expect(trace[3].live).toEqual({ PP1: 0 }); // reset stays latched
+    expect(trace[0].live).toEqual({ PP1: 1 }); // step 10 active: set stores PP1=1
+    expect(trace[1].live).toEqual({ PP1: 1 }); // step 20 active: stored PP1=1 persists
+    expect(trace[2].live).toEqual({ PP1: 0 }); // leaving step 20: reset stores PP1=0
+    expect(trace[3].live).toEqual({ PP1: 0 }); // stored PP1=0 persists
     expect([...state.activeSteps]).toEqual(['s3']);
+  });
+
+  it('an active action output overrides a stored value on the same symbol', () => {
+    const file = {
+      version: '1.0',
+      meta: { title: 'STORED VS ACTIVE', tags: [] },
+      nodes: [
+        step('s0', '0', 100, 'initialStep'),
+        transition('t0', 180),
+        step('s1', '10', 280),
+        transition('t1', 380),
+        step('s2', '20', 480),
+        {
+          id: 'aSet',
+          type: 'action',
+          position: { x: 620, y: 280 },
+          data: { label: 'SET PP1', actionType: 'set', actions: [{ symbol: 'PP1', state: '1' }] },
+          width: 220,
+          height: 92,
+        },
+        {
+          id: 'aCont',
+          type: 'action',
+          position: { x: 620, y: 480 },
+          data: { label: 'DRIVE PP1', actionType: 'continuous', actions: [{ symbol: 'PP1', state: '0' }] },
+          width: 220,
+          height: 92,
+        },
+      ],
+      edges: [
+        edge('e0', 's0', 't0'),
+        edge('e1', 't0', 's1'),
+        edge('e2', 's1', 't1'),
+        edge('e3', 't1', 's2'),
+        actionEdge('e4', 's1', 'aSet'),
+        actionEdge('e5', 's2', 'aCont'),
+      ],
+    };
+    const { trace } = runLive(file as any, {}, 2);
+    expect(trace[0].live).toEqual({ PP1: 1 }); // set stored PP1=1
+    expect(trace[1].live).toEqual({ PP1: 0 }); // continuous action overrides with PP1=0
   });
 
   it('2 second limited/delayed timers hold their configured duration', () => {
