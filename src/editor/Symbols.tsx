@@ -27,7 +27,6 @@ interface TableProps {
   onChange: (list: SymbolEntry[]) => void;
   onClose: () => void;
   onExportSymbols?: (vendor: PlcVendor, fmt: PlcFormat) => void;
-  usageCounts?: Record<string, number>;
   /** Docked mode: render the table inline (left column) instead of a modal. */
   docked?: boolean;
   /** Live simulation wiring (the Live value column, only meaningful while simulating). */
@@ -40,7 +39,7 @@ interface TableProps {
   detectedEntries?: SymbolEntry[];
 }
 
-export function SymbolsDialog({ symbols, diagramTitle, lang, tr, onChange, onClose, onExportSymbols, usageCounts, docked, simulating, liveInputs, liveInputMeta, onSetLiveInput, onPulseLiveInput, detectedEntries }: TableProps) {
+export function SymbolsDialog({ symbols, diagramTitle, lang, tr, onChange, onClose, onExportSymbols, docked, simulating, liveInputs, liveInputMeta, onSetLiveInput, onPulseLiveInput, detectedEntries }: TableProps) {
   const [list, setList] = useState<SymbolEntry[]>(symbols);
   const [importMsg, setImportMsg] = useState('');
   const [vendor, setVendor] = useState<PlcVendor>('siemens');
@@ -201,15 +200,6 @@ export function SymbolsDialog({ symbols, diagramTitle, lang, tr, onChange, onClo
                   </td>
                   <td style={{ padding: 4 }}>
                     <input style={inp} value={s.address} onChange={(e) => patch(i, { address: e.target.value })} placeholder="%E0.0" />
-                    {(usageCounts?.[s.name.trim().toUpperCase()] ?? 0) > 0 && (
-                      <span
-                        className="muted"
-                        title={tr('whereUsed')}
-                        style={{ fontSize: 11.5, marginLeft: 6, whiteSpace: 'nowrap' }}
-                      >
-                        ×{usageCounts![s.name.trim().toUpperCase()]}
-                      </span>
-                    )}
                   </td>
                   <td style={{ padding: 4 }}>
                     {simulating && liveMetaOf(s.name) ? (

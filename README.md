@@ -39,7 +39,7 @@ Windows SmartScreen may warn once (`Más información → Ejecutar de todas form
 - Per-diagram I/O symbol table: manual entry, **import/export per PLC brand**
   (Siemens TIA XLSX/SDF/XML, Beckhoff CSV/XML, Omron CSV, Schneider CSV/XML;
   kind inferred from the address), undefined/unused/duplicate-address checks
-  in the validation panel, and where-used counts. Symbols insert via Ctrl+Space.
+  in the validation panel. Symbols insert via Ctrl+Space.
 - Library: unlimited diagrams as `.grafcetio` files in your folder (or
   browser storage fallback), thumbnails, search, tags, rename/duplicate/
   delete, import via picker or drag-and-drop (grafcet.io files included).

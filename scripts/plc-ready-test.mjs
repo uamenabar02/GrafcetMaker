@@ -1,6 +1,6 @@
 // Verify PLC-ready features live via CDP (unpackaged Electron):
 //  1) validation popover flags undefined + unused I/O symbols
-//  2) symbols dialog shows where-used counts (×1 for wired symbols)
+//  2) symbols dialog shows the address only (no where-used ×N badge)
 //  3) CSV export (Schneider format) writes symbols-schneider.csv into the library
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
@@ -126,7 +126,7 @@ try {
   check('validation flags undefined signal', popText.includes('UNDEFINED_SIG'), popText.slice(0, 160));
   check('validation flags unused symbol', popText.includes('Unused_Sym'), popText.slice(0, 160));
 
-  // --- 2) symbols dialog where-used counts ---
+  // --- 2) symbols dialog shows addresses only, no ×N usage badge ---
   await cdp.evaluate(`[...document.querySelectorAll('button')].find((b) => (b.textContent || '').includes('⋯'))?.click()`);
   await sleep(600);
   await cdp.evaluate(`(() => {
@@ -135,14 +135,23 @@ try {
     return !!b;
   })()`);
   await sleep(900);
-  const usage = await cdp.evaluate(`(() => {
+  const symbolsInfo = await cdp.evaluate(`(() => {
     const rows = [...document.querySelectorAll('.dialog tbody tr')];
-    const rowFor = (name) => rows.find((r) => r.querySelectorAll('input')[0]?.value === name)?.textContent || '';
-    return { start: rowFor('Start_PB'), motor: rowFor('Motor_Out'), unused: rowFor('Unused_Sym') };
+    const rowFor = (name) => {
+      const tr = rows.find((r) => r.querySelectorAll('input')[0]?.value === name);
+      if (!tr) return { text: '', address: '' };
+      return { text: tr.textContent || '', address: tr.querySelectorAll('input')[2]?.value || '' };
+    };
+    return {
+      start: rowFor('Start_PB'),
+      motor: rowFor('Motor_Out'),
+      unused: rowFor('Unused_Sym'),
+      anyTimes: rows.some((r) => /×/.test(r.textContent || '')),
+    };
   })()`);
-  console.log('usage rows:', JSON.stringify(usage));
-  check('where-used ×1 shown for wired symbols', usage.start.includes('×1') && usage.motor.includes('×1'));
-  check('no usage chip for unused symbol', !usage.unused.includes('×'));
+  console.log('symbols rows:', JSON.stringify(symbolsInfo));
+  check('address still shown for wired symbols', symbolsInfo.start.address === '%I0.0' && symbolsInfo.motor.address === '%Q0.0');
+  check('no ×N usage badge anywhere in symbol table', !symbolsInfo.anyTimes);
 
   // --- 3) CSV export (Schneider) ---
   await cdp.evaluate(`(() => {

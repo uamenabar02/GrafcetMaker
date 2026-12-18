@@ -317,19 +317,6 @@ function Shell() {
 
   const issues = useMemo(() => validateDiagram(currentFile), [currentFile]);
 
-  // Where-used counts per I/O symbol (nodes whose texts mention the symbol).
-  const symbolUsage = useMemo(() => {
-    const counts: Record<string, number> = {};
-    const wanted = new Set(symbols.map((s) => s.name.trim().toUpperCase()).filter(Boolean));
-    if (!wanted.size) return counts;
-    for (const n of currentFile.nodes || []) {
-      const txt = [n.data?.label, n.data?.comment, n.data?.condition].filter(Boolean).join(' ');
-      const toks = new Set((txt.toUpperCase().match(/[A-Z_][A-Z0-9_.]*/g) || []).map((t) => t.replace(/\.+$/, '')));
-      for (const t of toks) if (wanted.has(t)) counts[t] = (counts[t] || 0) + 1;
-    }
-    return counts;
-  }, [currentFile, symbols]);
-
   // "+" insert buttons are per-connection: shown only while the pointer is
   // near that wire (proximity by flow coordinates, so zero-gap wires under
   // the boxes still trigger at their boundary). Hovering an element shows
@@ -2845,7 +2832,12 @@ function Shell() {
           )}
         </ReactFlow>
 
-        <div className={`save-indicator ${saveStatus}`} role="status" aria-live="polite">
+        <div
+          className={`save-indicator ${saveStatus}`}
+          role="status"
+          aria-live="polite"
+          style={{ left: symbolsDockOpen ? symbolsDockW + 12 : 12 }}
+        >
           <span className="save-indicator-dot" />
           <span>
             {saveStatus === 'saving'
@@ -3011,7 +3003,6 @@ function Shell() {
               lang={lang}
               tr={tr}
               onChange={persistSymbols}
-              usageCounts={symbolUsage}
               onExportSymbols={(v, f) => void exportSymbolsCsv(v, f)}
               onClose={() => setSymbolsDockOpen(false)}
               simulating={simMode}
@@ -3077,6 +3068,7 @@ function Shell() {
             node={editorNode}
             allNodes={nodes}
             edges={edges}
+            symbols={symbols}
             nodeIssues={issues.filter((i) => i.nodeId === editorNode.id)}
             lang={lang}
             tr={tr}
@@ -3189,7 +3181,6 @@ function Shell() {
           lang={lang}
           tr={tr}
           onChange={persistSymbols}
-          usageCounts={symbolUsage}
           onExportSymbols={(v, f) => void exportSymbolsCsv(v, f)}
           onClose={() => setSymbolsOpen(false)}
           simulating={simMode}

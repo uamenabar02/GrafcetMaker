@@ -1,5 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ACTION_TYPES, STEP_TYPES, TRANSITION_TYPES } from '../domain/model';
+import { ACTION_TYPES, STEP_TYPES, TRANSITION_TYPES, type SymbolEntry } from '../domain/model';
+import {
+  actionsToText,
+  conditionsToText,
+  STATE_SUGGESTIONS,
+  type ActionRow,
+  type ConditionOp,
+  type ConditionRow,
+} from '../domain/structured';
 import { issueText, type Issue } from '../domain/validate';
 import type { DictKey } from '../domain/i18n';
 
@@ -7,6 +15,7 @@ interface Props {
   node: any;
   allNodes: any[];
   edges: any[];
+  symbols?: SymbolEntry[];
   nodeIssues: Issue[];
   lang: 'es' | 'en';
   tr: (k: DictKey) => string;
@@ -55,6 +64,7 @@ export default function NodeEditor({
   node,
   allNodes,
   edges,
+  symbols = [],
   nodeIssues,
   lang,
   tr,
@@ -68,6 +78,7 @@ export default function NodeEditor({
   onClose,
 }: Props) {
   const [mode, setMode] = useState<'props' | 'conn'>('props');
+  const [structOpen, setStructOpen] = useState(true);
   useEffect(() => {
     if (connSignal && connSignal > 0) setMode('conn');
   }, [connSignal]);
@@ -94,6 +105,28 @@ export default function NodeEditor({
   };
   const set = (k: string, v: any) => setDraft((d) => ({ ...d, [k]: v }));
   const blurCommit = () => commit();
+
+  const condRows: ConditionRow[] = Array.isArray(draft.conditions) ? draft.conditions : [];
+  const actionRows: ActionRow[] = Array.isArray(draft.actions) ? draft.actions : [];
+  const hasCondRows = condRows.some((r) => String(r?.symbol ?? '').trim());
+  const hasActionRows = actionRows.some((r) => String(r?.symbol ?? '').trim());
+
+  // Structured rows edit both the row array and the generated text field the
+  // canvas/simulator read (`comment` for transitions, `label` for actions).
+  const setCondRows = (rows: ConditionRow[], commitNow = false, clearWhenEmpty = false) => {
+    const next: Record<string, any> = { ...draft, conditions: rows };
+    if (rows.some((r) => String(r?.symbol ?? '').trim())) next.comment = conditionsToText(rows);
+    else if (clearWhenEmpty) next.comment = '';
+    setDraft(next);
+    if (commitNow) onPatch(node.id, next);
+  };
+  const setActionRows = (rows: ActionRow[], commitNow = false, clearWhenEmpty = false) => {
+    const next: Record<string, any> = { ...draft, actions: rows };
+    if (rows.some((r) => String(r?.symbol ?? '').trim())) next.label = actionsToText(rows);
+    else if (clearWhenEmpty) next.label = '';
+    setDraft(next);
+    if (commitNow) onPatch(node.id, next);
+  };
 
   const type = node.type as string;
   const isStep = STEP_TYPES.includes(type);
@@ -212,8 +245,13 @@ export default function NodeEditor({
           <>
             {typeRow(TRANSITION_TYPES, TRANS_GLYPHS)}
             <div className="ne-row">
-              {textInput(String(draft.comment ?? ''), (v) => set('comment', v), tr('commentPh'))}
-              {textInput(String(draft.label ?? ''), (v) => set('label', v), tr('conditionPh'))}
+              {textInput(
+                String(draft.comment ?? ''),
+                (v) => set('comment', v),
+                tr('commentPh'),
+                hasCondRows ? { readOnly: true, title: conditionsToText(condRows) } : undefined,
+              )}
+              {textInput(String(draft.label ?? ''), (v) => set('label', v), tr('number'))}
               <span className="ne-chips">
                 <button type="button" title={tr('alwaysTrue')} onClick={() => { set('label', '1'); commit({ label: '1' }); }}>
                   1̲
@@ -225,6 +263,102 @@ export default function NodeEditor({
                   ↓
                 </button>
               </span>
+            </div>
+            <div className="ne-struct">
+              <button
+                type="button"
+                className="ne-struct-head"
+                aria-expanded={structOpen}
+                onClick={() => setStructOpen((v) => !v)}
+              >
+                <span className="ne-struct-chev">{structOpen ? '▾' : '▸'}</span>
+                <span>{tr('conditionSection')}</span>
+                {condRows.length > 0 && (
+                  <span className="ne-struct-count">
+                    {condRows.filter((r) => String(r.symbol || '').trim()).length}
+                  </span>
+                )}
+              </button>
+              {structOpen && (
+                <div className="ne-struct-body">
+                  {condRows.map((r, i) => (
+                    <div className="ne-struct-row" key={i}>
+                      {i > 0 && (
+                        <select
+                          className="ne-input ne-op"
+                          aria-label={tr('logicOperator')}
+                          value={r.op === 'OR' ? 'OR' : 'AND'}
+                          onChange={(e) =>
+                            setCondRows(
+                              condRows.map((x, j) =>
+                                j === i ? { ...x, op: e.target.value as ConditionOp } : x,
+                              ),
+                              true,
+                            )
+                          }
+                        >
+                          <option value="AND">AND</option>
+                          <option value="OR">OR</option>
+                        </select>
+                      )}
+                      <input
+                        className="ne-input ne-sym"
+                        list="ne-symbol-list"
+                        value={r.symbol}
+                        placeholder={tr('symbol')}
+                        onChange={(e) =>
+                          setCondRows(
+                            condRows.map((x, j) => (j === i ? { ...x, symbol: e.target.value } : x)),
+                          )
+                        }
+                        onBlur={blurCommit}
+                      />
+                      <span className="ne-struct-eq">=</span>
+                      <input
+                        className="ne-input ne-state"
+                        list="ne-state-list"
+                        value={r.state}
+                        placeholder={tr('state')}
+                        onChange={(e) =>
+                          setCondRows(
+                            condRows.map((x, j) => (j === i ? { ...x, state: e.target.value } : x)),
+                          )
+                        }
+                        onBlur={blurCommit}
+                      />
+                      <button
+                        type="button"
+                        className="icon-btn ne-row-del"
+                        title={tr('delete')}
+                        onClick={() => setCondRows(condRows.filter((_, j) => j !== i), true, true)}
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  ))}
+                  <button
+                    type="button"
+                    className="btn small ne-add-row"
+                    onClick={() => setCondRows([...condRows, { symbol: '', state: '1', op: 'AND' }], true)}
+                  >
+                    ＋ {tr('addCondition')}
+                  </button>
+                  <datalist id="ne-symbol-list">
+                    {symbols.map((s, i) => (
+                      <option
+                        key={`${s.name}-${i}`}
+                        value={s.name}
+                        label={[s.address, s.description].filter(Boolean).join(' — ') || s.kind}
+                      />
+                    ))}
+                  </datalist>
+                  <datalist id="ne-state-list">
+                    {STATE_SUGGESTIONS.map((v) => (
+                      <option key={v} value={v} />
+                    ))}
+                  </datalist>
+                </div>
+              )}
             </div>
             <label className="ne-label">
               {tr('length')} (px)
@@ -259,11 +393,94 @@ export default function NodeEditor({
                 </button>
               ))}
             </div>
-            {textInput(String(draft.label ?? ''), (v) => set('label', v), tr('actionTextPh'))}
+            {textInput(
+              String(draft.label ?? ''),
+              (v) => set('label', v),
+              tr('actionTextPh'),
+              hasActionRows ? { readOnly: true, title: actionsToText(actionRows) } : undefined,
+            )}
             {(draft.actionType === 'delayed' || draft.actionType === 'limited') &&
               textInput(String(draft.time ?? ''), (v) => set('time', v), tr('timePh'))}
             {draft.actionType === 'conditional' &&
               textInput(String(draft.condition ?? ''), (v) => set('condition', v), tr('extraConditionPh'))}
+            <div className="ne-struct">
+              <button
+                type="button"
+                className="ne-struct-head"
+                aria-expanded={structOpen}
+                onClick={() => setStructOpen((v) => !v)}
+              >
+                <span className="ne-struct-chev">{structOpen ? '▾' : '▸'}</span>
+                <span>{tr('actionSection')}</span>
+                {actionRows.length > 0 && (
+                  <span className="ne-struct-count">
+                    {actionRows.filter((r) => String(r.symbol || '').trim()).length}
+                  </span>
+                )}
+              </button>
+              {structOpen && (
+                <div className="ne-struct-body">
+                  {actionRows.map((r, i) => (
+                    <div className="ne-struct-row" key={i}>
+                      <input
+                        className="ne-input ne-sym"
+                        list="ne-symbol-list"
+                        value={r.symbol}
+                        placeholder={tr('symbol')}
+                        onChange={(e) =>
+                          setActionRows(
+                            actionRows.map((x, j) => (j === i ? { ...x, symbol: e.target.value } : x)),
+                          )
+                        }
+                        onBlur={blurCommit}
+                      />
+                      <span className="ne-struct-eq">=</span>
+                      <input
+                        className="ne-input ne-state"
+                        list="ne-state-list"
+                        value={r.state}
+                        placeholder={tr('state')}
+                        onChange={(e) =>
+                          setActionRows(
+                            actionRows.map((x, j) => (j === i ? { ...x, state: e.target.value } : x)),
+                          )
+                        }
+                        onBlur={blurCommit}
+                      />
+                      <button
+                        type="button"
+                        className="icon-btn ne-row-del"
+                        title={tr('delete')}
+                        onClick={() => setActionRows(actionRows.filter((_, j) => j !== i), true, true)}
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  ))}
+                  <button
+                    type="button"
+                    className="btn small ne-add-row"
+                    onClick={() => setActionRows([...actionRows, { symbol: '', state: '1' }], true)}
+                  >
+                    ＋ {tr('addActionRow')}
+                  </button>
+                  <datalist id="ne-symbol-list">
+                    {symbols.map((s, i) => (
+                      <option
+                        key={`${s.name}-${i}`}
+                        value={s.name}
+                        label={[s.address, s.description].filter(Boolean).join(' — ') || s.kind}
+                      />
+                    ))}
+                  </datalist>
+                  <datalist id="ne-state-list">
+                    {STATE_SUGGESTIONS.map((v) => (
+                      <option key={v} value={v} />
+                    ))}
+                  </datalist>
+                </div>
+              )}
+            </div>
             <label className="ne-label">
               {tr('width')} (px)
               <input

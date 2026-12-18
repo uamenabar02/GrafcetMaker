@@ -220,6 +220,13 @@ const es = {
   simHint: 'Espacio: paso · Enter: iniciar/pausar · Esc: salir',
   liveValue: 'Valor en vivo',
   addDetected: 'Añadir detectadas',
+  conditionSection: 'Condición',
+  actionSection: 'Acciones',
+  addCondition: 'Añadir condición',
+  addActionRow: 'Añadir acción',
+  symbol: 'Símbolo',
+  state: 'Estado',
+  logicOperator: 'Operador lógico',
 } as const;
 
 export type DictKey = keyof typeof es;
@@ -442,6 +449,13 @@ const en: Record<DictKey, string> = {
   simHint: 'Space: step · Enter: start/stop · Esc: exit',
   liveValue: 'Live value',
   addDetected: 'Add detected',
+  conditionSection: 'Condition',
+  actionSection: 'Actions',
+  addCondition: 'Add condition',
+  addActionRow: 'Add action',
+  symbol: 'Symbol',
+  state: 'State',
+  logicOperator: 'Logical operator',
 };
 
 export const dict: Record<Lang, Record<DictKey, string>> = { es, en };
